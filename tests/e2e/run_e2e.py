@@ -3,7 +3,10 @@
 
 Runs a set of black-box scenarios against a RUNNING stack and prints a PASS/FAIL
 report. Exits non-zero if any scenario fails, so it is usable in CI as a smoke
-gate after a deploy.
+gate after a deploy of a test stack. Run it against a test realm only: two
+scenarios change the realm's signal and scoring settings for a few seconds and
+then restore them, and every login in the realm is scored with those settings
+meanwhile.
 
     python3 tests/e2e/run_e2e.py
 
@@ -23,6 +26,8 @@ from __future__ import annotations
 import sys
 import time
 import uuid
+
+import requests
 
 import e2e_common as e2e
 
@@ -109,29 +114,145 @@ def _novel_context() -> tuple[str, str]:
     return ua, screen_res
 
 
-def sc_login_stepup_and_complete(_name):
-    """Novel-context login drives the full chain -> risk step-up -> completion"""
-    base = e2e.engine_log_line_count()
-    admin = e2e.admin_token()
-    uid = e2e.user_id(e2e.TEST_USER, admin)
-    before = e2e.db_scalar(
-        f"select count(*) from auth_event where user_id='{uid}'"
-    ) if uid else None
+# The step-up check signs a user in from a device other than the one it used last.
+# Browser, OS and screen count as changed only against the previous login, and the
+# engine ships with every signal disabled, so the check makes all three true itself:
+# a fresh user whose history ensure_login_history builds (curl, 1920x1080), then a
+# login from OTHER_DEVICE with the identity signals enabled.
+OTHER_DEVICE = (
+    "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
+    "1366x768",
+)
+# Signals about the device and network. Enabling the unchanged ones too keeps the
+# score where a real configuration puts it (Risk 3, an MFA step-up) rather than past
+# the deny threshold; the time and cluster signals stay off so the run is repeatable.
+IDENTITY_SIGNALS = (
+    "client", "ip_address", "device", "operating_system", "browser",
+    "system_language", "screen_resolution", "geolocation_cluster_label",
+)
+# The engine's default Bayesian model, pinned for the one login: those three changed
+# signals score p(fraud) 0.69, Risk 3. A realm's own bias or mode would move it, to a
+# Risk 4 refusal with a bias of -2.9 or higher, for example.
+PINNED_SCORING = {"mode": "bayesian", "bias": -3.9, "thresholds": [0.30, 0.60, 0.85]}
 
-    ua, screen_res = _novel_context()
-    if uid:
-        e2e.wait_for_decision_slot(uid)
+
+def _scoring(token: str, config: dict | None = None):
+    """GET the realm's scoring config, or PUT ``config`` and return the response."""
+    url = f"{e2e.ENGINE_BASE}/{e2e.REALM}/scoring"
+    headers = {"Authorization": f"Bearer {token}"}
+    if config is None:
+        r = requests.get(url, headers=headers, timeout=15)
+        r.raise_for_status()
+        return r.json() or {"mode": None, "bias": None, "thresholds": None}
+    # Settings and scoring writes share the engine's per-client write limit;
+    # put_settings paces itself the same way.
+    e2e.wait_for_rate_limit_slot("config", e2e.ENGINE_CLIENT)
+    return requests.put(url, headers=headers, json=config, timeout=15)
+
+
+def _with_signals_enabled(params: list, names) -> list:
+    """The realm's parameters with ``names`` enabled on the default group."""
+    out = []
+    for p in params:
+        p = dict(p)
+        if p.get("group_id") == "default" and p.get("parameter_name") in names:
+            p["disabled"] = False
+        out.append(p)
+    return out
+
+
+def _min_auth_events() -> int:
+    """The engine's history threshold, read from its container, or its default
+    of 4 when that cannot be done."""
+    out = e2e._docker("exec", e2e.DOCKER_ENGINE, "printenv", "MIN_AUTH_EVENTS") or ""
+    try:
+        return int(out.strip())
+    except ValueError:
+        return 4
+
+
+def _create_user(admin: str, username: str) -> str:
+    """A user with an email address, so an email step-up can complete."""
+    r = requests.post(
+        f"{e2e.KC_BASE}/admin/realms/{e2e.REALM}/users",
+        headers={"Authorization": f"Bearer {admin}"},
+        json={"username": username, "email": f"{username}@test.local",
+              "firstName": "Step", "lastName": "Up",  # the realm's profile requires both
+              "emailVerified": True, "enabled": True,
+              "credentials": [{"type": "password", "value": e2e.TEST_PASS, "temporary": False}]},
+        timeout=15,
+    )
+    r.raise_for_status()
+    return e2e.user_id(username, admin)
+
+
+def _delete_user(admin: str, uid: str) -> None:
+    requests.delete(
+        f"{e2e.KC_BASE}/admin/realms/{e2e.REALM}/users/{uid}",
+        headers={"Authorization": f"Bearer {admin}"},
+        timeout=15,
+    )
+
+
+def sc_login_stepup_and_complete(_name):
+    """A login from another device drives the full chain -> risk step-up -> completion"""
+    # A fresh user each run: on a reused user the "other" device becomes familiar
+    # after a few runs and is rightly no longer stepped up.
+    admin = e2e.admin_token()
+    username = f"e2e-stepup-{uuid.uuid4().hex[:8]}"
+    uid = _create_user(admin, username)
+    token = e2e.engine_sa_token()
+    original = e2e.get_settings(token)
+    original_scoring = _scoring(token)
+    try:
+        _stepup_from_other_device(username, uid, token, original)
+    finally:
+        restored = (e2e.put_settings(token, original).status_code,
+                    _scoring(token, original_scoring).status_code)
+        _delete_user(admin, uid)
+        if restored != (200, 200):
+            record("realm settings restored after the step-up check", False,
+                   f"settings HTTP {restored[0]}, scoring HTTP {restored[1]}")
+
+
+def _stepup_from_other_device(username, uid, token, original):
+    # Past the history gate, which answers Risk 3 for any login below
+    # MIN_AUTH_EVENTS: a step-up from the gate would not show the signals at work.
+    e2e.ensure_login_history(username, e2e.TEST_PASS, uid, min_events=_min_auth_events())
+    put = e2e.put_settings(token, _with_signals_enabled(original, IDENTITY_SIGNALS))
+    if put.status_code == 200:
+        put = _scoring(token, PINNED_SCORING)
+    if put.status_code != 200:
+        record("risk-based step-up enforced (SPI<->engine wiring)", False,
+               f"could not set the signals or the scoring (HTTP {put.status_code})")
+        return
+
+    base = e2e.engine_log_line_count()
+    before = e2e.db_scalar(f"select count(*) from auth_event where user_id='{uid}'")
+    ua, screen_res = OTHER_DEVICE
+    e2e.wait_for_decision_slot(uid)
     res = e2e.kc_login(
-        e2e.TEST_USER, e2e.TEST_PASS,
+        username, e2e.TEST_PASS,
         user_agent=ua, screen_res=screen_res, accept_language="",
-        totp_secret=e2e.TOTP_SECRET, email_recipient="alice",
+        email_recipient=username,
     )
 
     # Hard assertion: the engine's decision drove a risk-based step-up factor.
-    # (A novel context is never a no-step-up Risk 1, so a factor must appear.)
+    # Browser, OS and screen all differ from the previous login, which scores
+    # Risk 3 on a familiar network; a login without a factor means the decision
+    # did not reach the flow.
     reached_stepup = res["step_up"] in ("email", "totp")
     record("risk-based step-up enforced (SPI<->engine wiring)", reached_stepup,
            f"step_up={res['step_up']} steps={res['steps']}")
+
+    # Below the engine's history threshold every login is Risk 3, so a step-up
+    # proves nothing about the signals unless the login was scored on history.
+    if base is not None:
+        time.sleep(3.0)
+        gated = [l for l in e2e.engine_log_since(base).splitlines()
+                 if "Not enough records" in l and uid in l]
+        record("step-up came from the signals, not the history gate", not gated,
+               gated[-1].split("::")[-1].strip() if gated else "scored on the user's history")
 
     # Completion (auth code + success webhook + event) needs a satisfiable factor:
     # email is always satisfiable via Mailpit; TOTP only with E2E_TOTP_SECRET.
