@@ -89,13 +89,26 @@ def admin_token() -> str:
 
 
 def _admin(method: str, path: str, token: str, **kwargs):
-    return requests.request(
-        method,
-        f"{KC_BASE}/admin/realms/{REALM}{path}",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        timeout=20,
-        **kwargs,
-    )
+    """A call to the realm's admin API, retried once with a new token on a 401.
+
+    Callers share one admin token for a whole matrix run, and master-realm tokens
+    live 60 seconds by default. A run that outlasts that, for instance when
+    `unusual_hour_history` waits out midnight, would otherwise fail every row after.
+    """
+    def call(bearer: str):
+        return requests.request(
+            method,
+            f"{KC_BASE}/admin/realms/{REALM}{path}",
+            headers={"Authorization": f"Bearer {bearer}",
+                     "Content-Type": "application/json"},
+            timeout=20,
+            **kwargs,
+        )
+
+    response = call(token)
+    if response.status_code == 401:
+        response = call(admin_token())
+    return response
 
 
 def create_user(token: str, prefix: str) -> tuple[str, str]:
@@ -602,8 +615,8 @@ def stored_auth_context(user_id: str) -> dict:
 
 
 def clone_profile(golden_id: str, user_id: str, days_ago_of_oldest: int = 8,
-                  hour_shift: int = 0, prior_decision: int = 1,
-                  rows_to_copy: int | None = None) -> str:
+                  prior_decision: int = 1, rows_to_copy: int | None = None,
+                  event_times: list[int] | None = None) -> str:
     """Give ``user_id`` a trained profile copied from ``golden_id``.
 
     Copies the completed logins and rewrites when they happened, one per day ending
@@ -618,8 +631,11 @@ def clone_profile(golden_id: str, user_id: str, days_ago_of_oldest: int = 8,
     verbatim reproduces the original burst of logins in a single minute, which reads
     as an unusual hour and an irregular gap on every row.
 
-    ``hour_shift`` moves the whole history by N hours, which is how the ``date_time``
-    row makes the current hour look unusual without touching anything else.
+    ``event_times`` replaces the one-per-day schedule: one login is written at each
+    of these times (epoch milliseconds), cycling through the golden logins, so the
+    history can be longer than the golden profile. ``unusual_hour_history`` builds
+    the times the ``date_time`` rows need; ``days_ago_of_oldest`` and
+    ``rows_to_copy`` do not apply.
 
     ``rows_to_copy`` copies only the oldest N logins, which is how the history-gate
     boundary is reached: the gate counts completed logins, so landing exactly on and
@@ -635,9 +651,11 @@ def clone_profile(golden_id: str, user_id: str, days_ago_of_oldest: int = 8,
     fix and an accurate description of the profile being modelled: a user whose recent
     logins were unremarkable.
     """
+    if event_times is not None:
+        return _clone_at(golden_id, user_id, event_times, prior_decision)
     if IS_MSSQL:
         return _clone_profile_mssql(
-            golden_id, user_id, days_ago_of_oldest, hour_shift, prior_decision, rows_to_copy
+            golden_id, user_id, days_ago_of_oldest, prior_decision, rows_to_copy
         )
     return psql(f"""
     with src as (
@@ -658,7 +676,6 @@ def clone_profile(golden_id: str, user_id: str, days_ago_of_oldest: int = 8,
             auth_context_json::jsonb, '{{event_time}}',
             to_jsonb(extract(epoch from (
                 now() - (({days_ago_of_oldest} - n) || ' days')::interval
-                      - ('{hour_shift} hours')::interval
             )) * 1000)
         )::json,
         {prior_decision}, parameters_config_id, final_status,
@@ -670,8 +687,7 @@ def clone_profile(golden_id: str, user_id: str, days_ago_of_oldest: int = 8,
 
 
 def _clone_profile_mssql(golden_id: str, user_id: str, days_ago_of_oldest: int,
-                         hour_shift: int, prior_decision: int,
-                         rows_to_copy: int | None) -> str:
+                         prior_decision: int, rows_to_copy: int | None) -> str:
     """`clone_profile` in T-SQL, which has no `jsonb_set` or interval arithmetic."""
     top = f"top ({rows_to_copy})" if rows_to_copy is not None else ""
     order = "order by started_at" if rows_to_copy is not None else ""
@@ -692,7 +708,7 @@ def _clone_profile_mssql(golden_id: str, user_id: str, days_ago_of_oldest: int,
         network_location_hash,
         json_modify(
             auth_context_json, '$.event_time',
-            datediff_big(millisecond, '1970-01-01', dateadd(hour, -{hour_shift}, {happened}))
+            datediff_big(millisecond, '1970-01-01', {happened})
         ),
         {prior_decision}, parameters_config_id, final_status,
         {happened},
@@ -700,6 +716,106 @@ def _clone_profile_mssql(golden_id: str, user_id: str, days_ago_of_oldest: int,
         risk_eval_vars, net_loc_credibility, device_credibility, realm_id
     from src;
     """)
+
+
+def _clone_at(golden_id: str, user_id: str, event_times: list[int],
+              prior_decision: int) -> str:
+    """`clone_profile` with one login at each of ``event_times``.
+
+    Login i is a copy of golden login ((i - 1) mod the golden count) + 1, so every
+    copy keeps a context the engine really computed.
+    """
+    times = ", ".join(f"({i}, {ms})" for i, ms in enumerate(event_times, start=1))
+    if IS_MSSQL:
+        new_id = "newid()"
+        event_time = "json_modify(auth_context_json, '$.event_time', t.ms)"
+        happened = "dateadd(second, t.ms / 1000, cast('1970-01-01' as datetime2))"
+        finished = f"dateadd(second, 4, {happened})"
+    else:
+        new_id = "uuid_generate_v4()"
+        event_time = ("jsonb_set(auth_context_json::jsonb, '{event_time}', "
+                      "to_jsonb(t.ms))::json")
+        happened = "to_timestamp(t.ms / 1000.0)"
+        finished = f"{happened} + interval '4 seconds'"
+    return psql(f"""
+    with src as (
+        select *, row_number() over (order by started_at) as n,
+               count(*) over () as golden_count
+        from auth_process
+        where user_id = '{golden_id}' and final_status = 'LOGIN'
+    ),
+    t (i, ms) as (select * from (values {times}) as v (i, ms))
+    insert into auth_process (
+        id, user_id, auth_context_hash, device_info_hash, network_location_hash,
+        auth_context_json, pre_auth_risk_decision, parameters_config_id, final_status,
+        started_at, finished_at, risk_eval_vars, net_loc_credibility,
+        device_credibility, realm_id)
+    select {new_id}, '{user_id}', auth_context_hash, device_info_hash,
+        network_location_hash, {event_time},
+        {prior_decision}, parameters_config_id, final_status,
+        {happened}, {finished},
+        risk_eval_vars, net_loc_credibility, device_credibility, realm_id
+    from t join src on src.n = ((t.i - 1) % src.golden_count) + 1;
+    """)
+
+
+# Runs inside the engine container, because the time-of-day check reads hours and
+# weekdays with `datetime.fromtimestamp`, in that process's local time zone, which
+# need not be the host's or the database's.
+_UNUSUAL_HOUR_SCRIPT = """
+import datetime, json, time
+from src.core.config import environment as e
+
+def seconds_to_midnight():
+    now = datetime.datetime.now()
+    tomorrow = datetime.datetime.combine(now.date() + datetime.timedelta(days=1),
+                                         datetime.time())
+    return (tomorrow - now).total_seconds()
+
+# The row logs in a second or two after this. Across midnight the login could land
+# on another kind of day than its history, so wait for the new day instead.
+if seconds_to_midnight() < 30:
+    time.sleep(seconds_to_midnight() + 1)
+
+now = datetime.datetime.now()
+count = max(e.DATETIME_MIN_SAMPLES, e.MIN_AUTH_EVENTS)
+times = []
+for week in range(count, 0, -1):
+    day = now.date() - datetime.timedelta(weeks=week)
+    at = datetime.datetime.combine(day, datetime.time((now.hour + 12) % 24))
+    times.append(int(at.timestamp() * 1000))
+print(json.dumps(times))
+"""
+
+
+def unusual_hour_history() -> list[int]:
+    """Login times that make the current hour unusual, whatever the clock says.
+
+    The time-of-day check scores the login's hour against history from the same
+    kind of day only (weekday or weekend), and stays quiet below
+    ``DATETIME_MIN_SAMPLES`` such logins. So these are that many logins, one a week
+    on the login's own weekday, all twelve hours away from the login's hour on the
+    same calendar day. Every one counts, the gaps between them are all equal, so the
+    interval check stays quiet, and the newest is a week old, far inside the
+    dormancy threshold. Shifting a one-per-day history by a few hours, as this used
+    to, gave the check too few same-day-type logins once the minimum was added.
+    """
+    import json
+
+    out = subprocess.run(
+        ["docker", "exec", "-w", "/app", DOCKER_ENGINE, "python", "-c",
+         _UNUSUAL_HOUR_SCRIPT],
+        capture_output=True, text=True, timeout=200,
+    )
+    for line in reversed(out.stdout.strip().splitlines()):
+        try:
+            return json.loads(line)
+        except ValueError:
+            continue
+    raise AssertionError(
+        f"could not compute an unusual-hour history in the engine container: "
+        f"{out.stderr.strip()[-500:]}"
+    )
 
 
 def login_with_fixed_code(context: dict, username: str, code: str) -> LoginResult:
@@ -785,7 +901,7 @@ def enrol_totp(token: str, username: str, user_id: str) -> str:
 
 
 def run_row(token: str, golden_id: str, row_id: str, delta: dict,
-            hour_shift: int = 0, days_ago_of_oldest: int = 8,
+            unusual_hour: bool = False, days_ago_of_oldest: int = 8,
             before=None, clone: bool = True, prior_decision: int = 1,
             rows_to_copy: int | None = None) -> dict:
     """One matrix row: a fresh trained user, one login, one harvested verdict.
@@ -801,8 +917,9 @@ def run_row(token: str, golden_id: str, row_id: str, delta: dict,
     """
     username, user_id = create_user(token, f"mx-{row_id.lower()}")
     if clone:
-        clone_profile(golden_id, user_id, days_ago_of_oldest, hour_shift,
-                      prior_decision=prior_decision, rows_to_copy=rows_to_copy)
+        clone_profile(golden_id, user_id, days_ago_of_oldest,
+                      prior_decision=prior_decision, rows_to_copy=rows_to_copy,
+                      event_times=unusual_hour_history() if unusual_hour else None)
 
     prepared = (before(token, username, user_id) or {}) if before else {}
 

@@ -9,7 +9,7 @@ Config fingerprint: `sha256:d618f2a22258f8301b0cd1d838f2820f`
 
 | Row | Delta | Risk | p(fraud) | Raising | Lowering |
 | --- | --- | --- | --- | --- | --- |
-| B00 | (baseline) | 1 | 0% | none | browser language, device, network / IP address, operating system |
+| B00 | (baseline) | 1 | 0% | none | device, device / network familiarity, network / IP address, operating system |
 | S01 | user_agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:130.0) Gecko/20100101 Firefox/130.0 | 1 | 5% | browser, usual device/behaviour pattern | browser language, device, network / IP address, operating system |
 | S02 | user_agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36 | 2 | 53% | device, operating system, usual device/behaviour pattern | browser language, device / network familiarity, network / IP address, usual sign-in location pattern |
 | S03 | screen_res=1024x768 | 1 | 5% | screen size, usual device/behaviour pattern | browser language, device, network / IP address, operating system |
@@ -18,15 +18,15 @@ Config fingerprint: `sha256:d618f2a22258f8301b0cd1d838f2820f`
 | S06 | xff=62.2.0.1 | 2 | 48% | device / network familiarity, network / IP address, usual device/behaviour pattern | browser language, device, operating system, usual sign-in location pattern |
 | S07 | xff=193.99.144.80 | 4 | 97% | country name, network / IP address, usual device/behaviour pattern, usual sign-in location pattern | browser language, device, operating system, the application being signed in to |
 | S08 | xff=8.8.8.8 | 4 | 97% | country name, network / IP address, usual device/behaviour pattern, usual sign-in location pattern | browser language, device, operating system, the application being signed in to |
-| S09 | (baseline) | 1 | 2% | time of day | browser language, device, network / IP address, operating system |
-| S10 | (baseline) | 1 | 1% | long-dormant account | browser language, device, network / IP address, operating system |
+| S09 | (baseline) | 1 | 0% | time of day | device, device / network familiarity, network / IP address, operating system |
+| S10 | (baseline) | 1 | 0% | long-dormant account | device, device / network familiarity, network / IP address, operating system |
 | A01 | xff=171.25.193.25 | 4 | 99% | country name, network / IP address, usual device/behaviour pattern, usual sign-in location pattern | browser language, device, operating system, the application being signed in to |
 | A02 | xff=171.25.193.25 | 4 | 100% | country name, network / IP address, time of day, usual device/behaviour pattern | browser language, device, operating system, the application being signed in to |
 | D01 | xff=203.0.113.9 | 4 | 83% | country name, device / network familiarity, network / IP address, usual device/behaviour pattern | browser language, device, operating system, usual sign-in location pattern |
 | D02 | xff=1.201.0.1 | 4 | 97% | country name, network / IP address, usual device/behaviour pattern, usual sign-in location pattern | browser language, device, operating system, the application being signed in to |
 | W01 | xff=203.0.113.7 | 2 | 83% | country name, device / network familiarity, network / IP address, usual device/behaviour pattern | browser language, device, operating system, usual sign-in location pattern |
 | H01 | user_agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36, screen_res=800x600, accept_language=ja-JP,ja;q=0.9, xff=193.99.144.80 | 4 | 100% | device, network / IP address, time of day, usual device/behaviour pattern | browser, the application being signed in to |
-| E01 | (baseline) | 1 | 2% | recent password/credential change | browser language, device, network / IP address, operating system |
+| E01 | (baseline) | 1 | 0% | recent password/credential change | device, device / network familiarity, network / IP address, operating system |
 | G01 | (baseline) | 3 |  | none | none |
 | G02 | user_agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36, xff=193.99.144.80 | 3 |  | none | none |
 | G03 | xff=203.0.113.9 | 4 |  | none | none |

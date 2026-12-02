@@ -347,19 +347,10 @@ jobs:
 
       # The SSO suite needs a second Keycloak (tests/e2e/sso/docker-compose.sso.yml)
       # and the browser journeys need Playwright; neither runs here.
-      # test_no_drift_from_the_recorded_baseline compares the weight-mode matrix
-      # with tests/e2e/baselines/signal-matrix.json, which predates scoring changes
-      # since the first release and fails on development. It runs in the next step,
-      # where it does not block, until the baseline is brought up to date.
       - name: E2E suite
         run: |
           scripts/ci/e2e-run.sh python -m pytest tests/e2e -p no:cacheprovider -rfE \
-            --ignore=tests/e2e/sso --ignore=tests/e2e/test_browser_journeys.py \
-            --deselect tests/e2e/test_signal_matrix.py::test_no_drift_from_the_recorded_baseline
-
-      - name: Signal matrix against its baseline (not blocking)
-        continue-on-error: true
-        run: scripts/ci/e2e-run.sh python -m pytest tests/e2e/test_signal_matrix.py -p no:cacheprovider -rfE
+            --ignore=tests/e2e/sso --ignore=tests/e2e/test_browser_journeys.py
 
       - name: Stack logs
         if: always()
