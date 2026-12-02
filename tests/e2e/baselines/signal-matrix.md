@@ -17,7 +17,7 @@ Config fingerprint: `sha256:3d4a8c0188e64b905bdcadda57a1aa60`
 | S06 | xff=62.2.0.1 | 3 | familiarity | yes | event_cluster_label, ip_address |
 | S07 | xff=193.99.144.80 | 3 | weight | yes | country_name, event_cluster_label, geolocation_cluster_label, ip_address |
 | S08 | xff=8.8.8.8 | 3 | weight | yes | country_name, event_cluster_label, geolocation_cluster_label, ip_address |
-| S09 | (baseline) | 2 | weight | no | date_time |
+| S09 | (baseline) | 1 | familiarity | yes | date_time |
 | S10 | (baseline) | 1 | weight | yes | inactive_account |
 | A01 | xff=171.25.193.25 | 3 | weight | yes | anonymous_detection, country_name, event_cluster_label, geolocation_cluster_label, ip_address |
 | A02 | xff=171.25.193.25 | 3 | hazard | yes | anonymous_detection, country_name, date_time, event_cluster_label, geolocation_cluster_label, ip_address |
@@ -25,6 +25,7 @@ Config fingerprint: `sha256:3d4a8c0188e64b905bdcadda57a1aa60`
 | D02 | xff=1.201.0.1 | 4 | deny-list | no | country_name, event_cluster_label, geolocation_cluster_label, ip_address |
 | W01 | xff=203.0.113.7 | 2 | allow-list | no | country_name, event_cluster_label, ip_address |
 | H01 | user_agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36, screen_res=800x600, accept_language=ja-JP,ja;q=0.9, xff=193.99.144.80 | 3 | hazard | yes | country_name, date_time, device, event_cluster_label, geolocation_cluster_label, ip_address, operating_system, screen_resolution, system_language |
+| F01 | (baseline) | 1 | weight | yes | login_failure |
 | C01 | (baseline) | 3 | weight | yes | concurrent_session, impossible_travel, ip_address, time_interval |
 | E01 | (baseline) | 2 | weight | no | recent_account_change |
 | G01 | (baseline) | 3 | history-gate | yes | none |

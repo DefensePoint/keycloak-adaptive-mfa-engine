@@ -135,7 +135,7 @@ def signals_from_why(why: str) -> list[str]:
 # --- the rows --------------------------------------------------------------
 #
 # delta           overrides on BASELINE_CONTEXT
-# seed            keyword arguments to the profile clone (hour_shift, days_ago_of_oldest)
+# seed            keyword arguments to the profile clone (unusual_hour, days_ago_of_oldest)
 # expect          a level, only where a documented rule fixes it regardless of score
 # expect_signals  signals that must appear in what the engine reports as changed
 # gate            True to skip cloning, leaving the user untrained
@@ -186,9 +186,11 @@ ROWS = [
         "note": "hosting address: datacenter label, is_vpn stays false by default",
     },
     {
-        "id": "S09", "delta": {}, "seed": {"hour_shift": 7},
-        "note": "time of day, weight 3. The only clean single-signal row: shifting "
-                "history changes no context field, so the cluster does not move",
+        "id": "S09", "delta": {}, "seed": {"unusual_hour": True},
+        "expect_signals": ["date_time"],
+        "note": "time of day, weight 3. The only clean single-signal row: moving "
+                "history to another hour changes no context field, so the cluster "
+                "does not move",
     },
     {
         "id": "S10", "delta": {}, "seed": {"days_ago_of_oldest": 70},
@@ -202,8 +204,8 @@ ROWS = [
                 "of 6, so this reaches Risk 3 by weight rather than by escalation",
     },
     {
-        "id": "A02", "delta": {"xff": "171.25.193.25"}, "seed": {"hour_shift": 7},
-        "expect": 3,
+        "id": "A02", "delta": {"xff": "171.25.193.25"}, "seed": {"unusual_hour": True},
+        "expect": 3, "expect_signals": ["date_time"],
         "note": "the takeover shape: Tor plus an unusual hour is 6 signals, which "
                 "trips hazard, with every device field left identical. Measured, no "
                 "familiarity adjustment follows, so the hazard floor is not exercised "
@@ -231,7 +233,7 @@ ROWS = [
         "id": "H01",
         "delta": {"user_agent": UA_WIN_CHROME, "screen_res": "800x600",
                   "accept_language": "ja-JP,ja;q=0.9", "xff": "193.99.144.80"},
-        "seed": {"hour_shift": 7}, "expect": 3,
+        "seed": {"unusual_hour": True}, "expect": 3, "expect_signals": ["date_time"],
         "note": "many signals at once. Hazard forces Risk 3 and holds it against a "
                 "familiar device",
     },

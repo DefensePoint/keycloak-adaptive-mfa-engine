@@ -112,7 +112,8 @@ MATRIX_DISABLED: set = set()
 # Deliberately empty. The shipped realm gives date_time an allow window of 09:00-05:00
 # and a deny window of 10:00-11:30, which makes a run's outcome depend on the clock:
 # the same row behaves differently at 10:30 than at 14:00. Time-of-day is tested by
-# shifting the seeded history instead, which is wall-clock independent.
+# seeding history at another hour instead (`unusual_hour_history`), which is
+# wall-clock independent.
 MATRIX_TIME_WINDOWS: dict = {}
 
 # The matrix scores in weight mode, pinned per realm rather than relying on the
