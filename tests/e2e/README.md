@@ -257,16 +257,24 @@ browser.
 
 ## Notes
 
-- The risk tier a login receives depends on the user's evolving history, so the
-  flagship scenario uses a unique novel context each run and completes whichever
-  step-up factor the engine chooses: **email** always (caught via Mailpit),
-  **TOTP** only when `E2E_TOTP_SECRET` is set (otherwise the step-up itself is
-  still asserted and completion is reported as skipped).
-- The suite performs logins and read-only lookups only; it does not mutate realm
-  or user configuration. The one exception is the E4 scenario, which seeds a
-  single transient account-change event in redis and deletes it afterwards
-  (it stands in for the Keycloak webhook, whose ingestion is separately proven
-  by the login-success webhook in the flagship scenario).
+- The risk tier a login receives depends on the user's history and on which signals
+  are enabled, and the engine ships with every signal disabled. So the flagship
+  scenario creates a user for the run and builds its history past the history gate
+  (the engine's `MIN_AUTH_EVENTS`, read from its container; the check fails if the
+  login was still scored by the gate). It then enables the identity signals on the
+  realm's default group and pins the engine's default Bayesian scoring for one login
+  from a different browser, OS and screen, and afterwards restores the realm's
+  settings and scoring and deletes the user. That login scores Risk 3, and the
+  scenario completes whichever step-up factor the engine chooses: **email** always
+  (caught via Mailpit), **TOTP** only when `E2E_TOTP_SECRET` is set (otherwise the
+  step-up itself is still asserted and completion is reported as skipped).
+- Apart from that, the suite performs logins and lookups. The disabled-signal
+  scenario also changes the realm's settings for one decision and restores them.
+  Both settings changes apply to the whole realm while they last, a few seconds,
+  so run the suite against a test realm, never one with real users. The E4
+  scenario seeds a single transient account-change event in redis and deletes it
+  afterwards (it stands in for the Keycloak webhook, whose ingestion is separately
+  proven by the login-success webhook in the flagship scenario).
 - The blacklist scenario reads whatever `ip_address` blacklist the realm already
   has on its default group; if none is configured it is skipped.
 - The E4 scenario needs `docker` access (redis seed + engine log inspection); it
