@@ -168,6 +168,15 @@ Fix the windows in the throwaway realm and test them with explicit rows instead.
 history, so history seeded at "now minus N days" is wall-clock independent by
 construction.
 
+**Seed the unusual hour from the check's own rules.** The rows that need `date_time` to
+fire (S09, A02, H01) get their own history: `DATETIME_MIN_SAMPLES` logins, one a week
+on the login's weekday, twelve hours away from the login's hour
+(`unusual_hour_history`). The check only counts history from the same kind of day
+(weekday or weekend) and stays quiet below that minimum, and the time-between-logins
+check compares the newest gap with the median, so a shorter or irregular history
+leaves the signal silent or fires a second one. The times are computed in the engine
+container, in its time zone, and the rows assert that `date_time` fired.
+
 **Assert the bundled IP data has not moved.** Rows assert "this address is KR". DB-IP
 Lite refreshes monthly and an address can be reassigned. Resolve every IP the matrix
 uses during setup and fail with a clear message if a country changed, rather than

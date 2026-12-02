@@ -84,7 +84,7 @@
     "ip_address"
    ],
    "step_up": "screenRes,password,email-otp",
-   "why": "2 signal(s) differ from this user's norm: network / IP address and usual device/behaviour pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 2. | This device/network is largely unfamiliar (familiarity 0.20, very low); raising from Risk 2 to Risk 3."
+   "why": "2 signal(s) differ from this user's norm: network / IP address and usual device/behaviour pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 2. | This network is new to the user (network familiarity 0.20, very low), and a familiar device does not vouch for it; raising from Risk 2 to Risk 3."
   },
   {
    "id": "S06",
@@ -98,7 +98,7 @@
     "ip_address"
    ],
    "step_up": "screenRes,password,email-otp",
-   "why": "2 signal(s) differ from this user's norm: network / IP address and usual device/behaviour pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 2. | This device/network is largely unfamiliar (familiarity 0.20, very low); raising from Risk 2 to Risk 3."
+   "why": "2 signal(s) differ from this user's norm: network / IP address and usual device/behaviour pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 2. | This network is new to the user (network familiarity 0.20, very low), and a familiar device does not vouch for it; raising from Risk 2 to Risk 3."
   },
   {
    "id": "S07",
@@ -135,15 +135,15 @@
   {
    "id": "S09",
    "delta": "(baseline)",
-   "note": "time of day, weight 3. The only clean single-signal row: shifting history changes no context field, so the cluster does not move",
-   "risk": 2,
-   "login_completed": false,
-   "rule": "weight",
+   "note": "time of day, weight 3. The only clean single-signal row: moving history to another hour changes no context field, so the cluster does not move",
+   "risk": 1,
+   "login_completed": true,
+   "rule": "familiarity",
    "signals": [
     "date_time"
    ],
-   "step_up": "screenRes,password,totp-required",
-   "why": "1 signal(s) differ from this user's norm: time of day. | Weighing the changed signals by their configured importance gives a tentative Risk 2."
+   "step_up": "screenRes,password",
+   "why": "1 signal(s) differ from this user's norm: time of day. | Weighing the changed signals by their configured importance gives a tentative Risk 2. | This device/network is very familiar (familiarity 1.00, very high); lowering from Risk 2 to Risk 1."
   },
   {
    "id": "S10",
@@ -261,6 +261,19 @@
    "why": "9 signal(s) differ from this user's norm: browser language, country name, device, network / IP address, operating system, screen size, time of day, usual device/behaviour pattern and usual sign-in location pattern. | 9 signals changed at once, which is a very unfamiliar context; forcing Risk 3 (would be Risk 4 with 2+ recent failed attempts; there were 0)."
   },
   {
+   "id": "F01",
+   "delta": "(baseline)",
+   "note": "failed step-ups, enough to trip the failure-rate pattern",
+   "risk": 1,
+   "login_completed": true,
+   "rule": "weight",
+   "signals": [
+    "login_failure"
+   ],
+   "step_up": "screenRes,password",
+   "why": "1 signal(s) differ from this user's norm: recent failed-login pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 1."
+  },
+  {
    "id": "C01",
    "delta": "(baseline)",
    "note": "sessions from two other addresses, plus this login's own, reaching the distinct-address threshold the engine reads as credential sharing",
@@ -274,7 +287,7 @@
     "time_interval"
    ],
    "step_up": "screenRes,password,email-otp",
-   "why": "4 signal(s) differ from this user's norm: concurrent active sessions, impossible travel between logins, network / IP address and time-between-logins pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 3."
+   "why": "4 signal(s) differ from this user's norm: concurrent active sessions, impossible travel between logins, network / IP address and time-between-logins pattern. | Weighing the changed signals by their configured importance gives a tentative Risk 3. | Familiarity does not lower this level, because concurrent active sessions and impossible travel between logins concern the account, not this login."
   },
   {
    "id": "E01",
@@ -287,7 +300,7 @@
     "recent_account_change"
    ],
    "step_up": "screenRes,password,totp-required",
-   "why": "1 signal(s) differ from this user's norm: recent password/credential change. | Weighing the changed signals by their configured importance gives a tentative Risk 2."
+   "why": "1 signal(s) differ from this user's norm: recent password/credential change. | Weighing the changed signals by their configured importance gives a tentative Risk 2. | Familiarity does not lower this level, because recent password/credential change concerns the account, not this login."
   },
   {
    "id": "G01",
