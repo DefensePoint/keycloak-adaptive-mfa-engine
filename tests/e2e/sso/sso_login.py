@@ -143,7 +143,9 @@ class Browser:
             realm = IDP if f"/realms/{IDP}/" in resp.url else REALM
             if 'name="screenRes"' in page:
                 steps.append(f"{realm}: screen-resolution page")
-                resp = self.s.post(_form_action(page, "screenResForm"), data={"screenRes": SCREEN}, allow_redirects=False)
+                # From plugin 1.1.1 the page's form is kc-screen-resolution-form; before, screenResForm.
+                form_id = "kc-screen-resolution-form" if 'id="kc-screen-resolution-form"' in page else "screenResForm"
+                resp = self.s.post(_form_action(page, form_id), data={"screenRes": SCREEN}, allow_redirects=False)
                 continue
             if 'id="kc-form-login"' in page:
                 if realm == REALM and mode == "sso":
