@@ -249,6 +249,12 @@ def _has_code(resp: requests.Response) -> str | None:
     return m.group(1) if m else None
 
 
+# The screen-size step's form. From plugin 1.1.1 the page comes from the plugin's jar
+# with the id kc-screen-resolution-form; plugin 1.1.0 and earlier, and a theme with its
+# own copy of the page, use screenResForm. Both post the size as screenRes.
+SCREEN_RES_FORM_IDS = ("kc-screen-resolution-form", "screenResForm")
+
+
 def kc_login(
     username: str,
     password: str,
@@ -295,8 +301,9 @@ def kc_login(
         forms = _forms(html)
         fids = [f[0] for f in forms]
 
-        if "screenResForm" in fids:
-            action = _external(dict(forms)["screenResForm"])
+        screen_form = next((f for f in SCREEN_RES_FORM_IDS if f in fids), None)
+        if screen_form:
+            action = _external(dict(forms)[screen_form])
             steps.append("screenRes")
             resp = _send(s, "POST", action, data={"screenRes": screen_res})
             continue
