@@ -83,6 +83,7 @@ def _base_columns():
         expr.long_expr.label("long"),
         expr.is_vpn_expr.label("is_vpn"),
         AuthProcess.pre_auth_risk_decision.label("risk_level"),
+        AuthProcess.risk_explanation.label("risk_explanation"),
         AuthProcess.final_status.label("final_status"),
         expr.os_expr.label("operating_system"),
         expr.browser_expr.label("browser"),

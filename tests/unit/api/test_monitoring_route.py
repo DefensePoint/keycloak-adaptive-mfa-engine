@@ -51,6 +51,10 @@ def stub_repo(monkeypatch):
                     "long": 123.9,
                     "is_vpn": False,
                     "risk_level": 2,
+                    "risk_explanation": {
+                        "mode": "weight",
+                        "reasons": ["1 signal(s) differ from this user's norm: browser."],
+                    },
                     "final_status": "SUCCESS",
                     "operating_system": "macOS",
                     "browser": "Safari",
@@ -334,3 +338,31 @@ async def test_malformed_cursor_is_a_client_error(monkeypatch):
             realm_id="acme", cursor="garbage", principal=_principal("acme")
         )
     assert e.value.status_code == 400
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_events_carry_the_risk_explanation(stub_repo):
+    """A monitoring consumer shows why a login got its level from this field,
+    so it has to survive the response model with its reasons in order.
+    """
+    page = await MonitoringRoute().list_events(
+        realm_id="acme", principal=_principal("acme")
+    )
+    explanation = page.items[0].risk_explanation
+    assert explanation.mode == "weight"
+    assert explanation.reasons == ["1 signal(s) differ from this user's norm: browser."]
+
+
+def test_event_without_a_stored_explanation_reports_null():
+    """An event scored before the engine stored its reasons has none, and an
+    event with no risk decision never had any.
+    """
+    from src.data.schema.monitoring import MonitoringEventRow
+
+    row = MonitoringEventRow(
+        event_id="9f2c",
+        event_time=datetime(2026, 8, 19, tzinfo=timezone.utc),
+        event_type="LOGIN",
+        risk_explanation=None,
+    )
+    assert row.risk_explanation is None

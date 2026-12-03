@@ -108,6 +108,17 @@ class DecisionService:
             self.explain = []
         self.explain.append(message)
 
+    def _explanation_record(self, mode: str) -> dict:
+        """The reasons recorded so far, in the shape stored on the auth process.
+
+        Stored with the decision so a monitoring consumer can show why a login
+        got its risk level without the engine's debug log. The steps are the
+        ones `_emit_explanation` logs. They name signals and levels, never the
+        values compared (no address, user or device identifier), so they are
+        safe to hand to a monitoring reader.
+        """
+        return {"mode": mode, "reasons": list(getattr(self, "explain", []))}
+
     def _emit_explanation(self, decision: int, mode: str = "n/a") -> None:
         """Log the accumulated reasons as one [RISK WHY] line.
 
@@ -306,6 +317,7 @@ class DecisionService:
                 risk_decision=decision,
                 device_credibility=0.5,
                 net_loc_credibility=0.5,
+                risk_explanation=self._explanation_record("history-gate"),
             )
 
             _ = await AuthProcessRepository.create_auth_process(_auth_proc_obj)
@@ -410,6 +422,7 @@ class DecisionService:
             whitelisted_vars,
         )
         logging.info("Computed final risk-level=%d for user_id=%s", decision, user_id)
+        scoring_mode = getattr(self, "_scoring_mode", "weight")
 
         _auth_proc_obj = await AuthProcessFactory.build_preauth_obj(
             request=self.request_payload,
@@ -419,11 +432,12 @@ class DecisionService:
             risk_decision=decision,
             device_credibility=device_credibility,
             net_loc_credibility=net_loc_credibility,
+            risk_explanation=self._explanation_record(scoring_mode),
         )
 
         _ = await AuthProcessRepository.create_auth_process(_auth_proc_obj)
 
-        self._emit_explanation(decision, mode=getattr(self, "_scoring_mode", "weight"))
+        self._emit_explanation(decision, mode=scoring_mode)
         return decision
 
     def __adjust_for_white_black_list(

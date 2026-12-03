@@ -25,6 +25,18 @@ UUIDStr = Annotated[str, BeforeValidator(_uuid_to_str)]
 OptionalUUIDStr = Annotated[Optional[str], BeforeValidator(_uuid_to_str)]
 
 
+class MonitoringRiskExplanation(BaseModel):
+    """Why an event's `risk_level` came out as it did.
+
+    `reasons` are the engine's own ordered, plain-English decision steps, the
+    same ones its `[RISK WHY]` debug log prints. They name the signals and
+    levels involved, not the values compared.
+    """
+
+    mode: str = ""
+    reasons: List[str] = []
+
+
 class MonitoringEventRow(BaseModel):
     """One authentication event, flattened across the three tables."""
 
@@ -40,6 +52,9 @@ class MonitoringEventRow(BaseModel):
     long: Optional[float] = None
     is_vpn: bool = False
     risk_level: Optional[int] = None
+    # Null for an event with no risk decision, and for one scored before the
+    # engine stored its reasons.
+    risk_explanation: Optional[MonitoringRiskExplanation] = None
     final_status: Optional[str] = None
     operating_system: Optional[str] = None
     browser: Optional[str] = None

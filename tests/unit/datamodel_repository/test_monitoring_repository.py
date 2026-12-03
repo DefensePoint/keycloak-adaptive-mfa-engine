@@ -252,7 +252,8 @@ def test_projection_covers_every_response_field():
     for label in (
         "event_id", "event_time", "event_type", "user_id", "client",
         "ip_address", "country", "city", "lat", "long", "is_vpn",
-        "risk_level", "final_status", "operating_system", "browser",
+        "risk_level", "risk_explanation", "final_status", "operating_system",
+        "browser",
         "device", "system_language", "screen_resolution",
     ):
         assert f"AS {label}" in s, f"{label} missing from projection"
