@@ -71,6 +71,22 @@ does not fail during collection with a SQLAlchemy error about parsing `'None'` a
 port. Existing environment variables always win, so it changes nothing inside the
 container.
 
+### In CI
+
+The `e2e` job in `.github/workflows/ci.yml` builds the engine image from the commit,
+starts the stack above with it, and runs `run_e2e.py` and this suite, except the SSO
+suite and the browser journeys. It runs every module from one container on the stack's
+network, built from the engine image plus the docker CLI, so the modules that import
+`src` get the image's dependencies and no hosts-file entry is needed.
+`scripts/ci/e2e-run.sh` starts that container; with the stack up as project `amfa`
+and the runner image built as the job builds it, the same command runs the suite
+locally:
+
+```bash
+scripts/ci/e2e-run.sh python -m pytest tests/e2e --ignore=tests/e2e/sso \
+    --ignore=tests/e2e/test_browser_journeys.py
+```
+
 ## Prerequisites
 
 - The compose stack up: Keycloak `:8443` (reachable at `https://keycloak:8443`
@@ -174,10 +190,10 @@ adjustment. Do not assume a rule documented for weight mode applies to the defau
 
 Stated here because a green run should not be read as more than it is:
 
-- **`login_failure` cannot fire from real behaviour.** `F01` is `xfail(strict=True)`
-  carrying the measurement. A wrong password emits Keycloak's LOGIN_ERROR but no auth
-  process is open yet, so the engine discards it; a wrong emailed code happens inside an
-  open process but Keycloak emits no event for it. Either fix is a product decision.
+- **`login_failure` does not see wrong passwords.** `F01` reaches it with wrong emailed
+  codes, which the plugin reports from 1.1.0. A wrong password emits Keycloak's
+  LOGIN_ERROR before the adaptive authenticator has opened an auth process, so the
+  engine stores it without one, and the signal counts only failed processes.
 - **Risk 4 is not a rejection in this realm.** The deny-list rows do force Risk 4, but
   the flow has only `risk-2-EQUAL` and `risk-3-GREATER_OR_EQUAL`, so Risk 4 lands in the
   `>= 3` branch and gets the same email code as Risk 3.
@@ -241,16 +257,24 @@ browser.
 
 ## Notes
 
-- The risk tier a login receives depends on the user's evolving history, so the
-  flagship scenario uses a unique novel context each run and completes whichever
-  step-up factor the engine chooses: **email** always (caught via Mailpit),
-  **TOTP** only when `E2E_TOTP_SECRET` is set (otherwise the step-up itself is
-  still asserted and completion is reported as skipped).
-- The suite performs logins and read-only lookups only; it does not mutate realm
-  or user configuration. The one exception is the E4 scenario, which seeds a
-  single transient account-change event in redis and deletes it afterwards
-  (it stands in for the Keycloak webhook, whose ingestion is separately proven
-  by the login-success webhook in the flagship scenario).
+- The risk tier a login receives depends on the user's history and on which signals
+  are enabled, and the engine ships with every signal disabled. So the flagship
+  scenario creates a user for the run and builds its history past the history gate
+  (the engine's `MIN_AUTH_EVENTS`, read from its container; the check fails if the
+  login was still scored by the gate). It then enables the identity signals on the
+  realm's default group and pins the engine's default Bayesian scoring for one login
+  from a different browser, OS and screen, and afterwards restores the realm's
+  settings and scoring and deletes the user. That login scores Risk 3, and the
+  scenario completes whichever step-up factor the engine chooses: **email** always
+  (caught via Mailpit), **TOTP** only when `E2E_TOTP_SECRET` is set (otherwise the
+  step-up itself is still asserted and completion is reported as skipped).
+- Apart from that, the suite performs logins and lookups. The disabled-signal
+  scenario also changes the realm's settings for one decision and restores them.
+  Both settings changes apply to the whole realm while they last, a few seconds,
+  so run the suite against a test realm, never one with real users. The E4
+  scenario seeds a single transient account-change event in redis and deletes it
+  afterwards (it stands in for the Keycloak webhook, whose ingestion is separately
+  proven by the login-success webhook in the flagship scenario).
 - The blacklist scenario reads whatever `ip_address` blacklist the realm already
   has on its default group; if none is configured it is skipped.
 - The E4 scenario needs `docker` access (redis seed + engine log inspection); it

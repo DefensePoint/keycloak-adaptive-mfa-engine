@@ -1,6 +1,6 @@
 {
  "run": {
-  "config_fingerprint": "sha256:03922a0e514880dda4d8deb48bd7a99d",
+  "config_fingerprint": "sha256:d618f2a22258f8301b0cd1d838f2820f",
   "scoring_mode": "bayesian"
  },
  "rows": [
@@ -13,7 +13,7 @@
    "rule": "bayesian",
    "signals": [],
    "step_up": "screenRes,password",
-   "why": "Bayesian model estimated a 0% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 0% falls in Risk 1. | Signals building trust (lowering risk): network / IP address, device, operating system and browser language."
+   "why": "Bayesian model estimated a 0% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 0% falls in Risk 1. | Signals building trust (lowering risk): device / network familiarity, network / IP address, device and operating system."
   },
   {
    "id": "S01",
@@ -137,7 +137,7 @@
   {
    "id": "S09",
    "delta": "(baseline)",
-   "note": "time of day, weight 3. The only clean single-signal row: shifting history changes no context field, so the cluster does not move",
+   "note": "time of day, weight 3. The only clean single-signal row: moving history to another hour changes no context field, so the cluster does not move",
    "risk": 1,
    "login_completed": true,
    "rule": "bayesian",
@@ -145,7 +145,7 @@
     "time of day"
    ],
    "step_up": "screenRes,password",
-   "why": "Bayesian model estimated a 2% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 2% falls in Risk 1. | Signals pushing risk up: time of day. | Signals building trust (lowering risk): network / IP address, device, operating system and browser language."
+   "why": "Bayesian model estimated a 0% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 0% falls in Risk 1. | Signals pushing risk up: time of day. | Signals building trust (lowering risk): device / network familiarity, network / IP address, device and operating system."
   },
   {
    "id": "S10",
@@ -158,7 +158,7 @@
     "long-dormant account"
    ],
    "step_up": "screenRes,password",
-   "why": "This account had not logged in for at least 40 days, which this realm treats as dormant. | Bayesian model estimated a 1% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 1% falls in Risk 1. | Signals pushing risk up: long-dormant account. | Signals building trust (lowering risk): network / IP address, device, operating system and browser language."
+   "why": "This account had not logged in for at least 40 days, which this realm treats as dormant. | Bayesian model estimated a 0% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 0% falls in Risk 1. | Signals pushing risk up: long-dormant account. | Signals building trust (lowering risk): device / network familiarity, network / IP address, device and operating system."
   },
   {
    "id": "A01",
@@ -267,7 +267,7 @@
     "recent password/credential change"
    ],
    "step_up": "screenRes,password",
-   "why": "Bayesian model estimated a 2% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 2% falls in Risk 1. | Signals pushing risk up: recent password/credential change. | Signals building trust (lowering risk): network / IP address, device, operating system and browser language."
+   "why": "Bayesian model estimated a 0% chance this login is fraudulent. The risk bands are <30%=Risk 1, <60%=Risk 2, <85%=Risk 3, else Risk 4, so 0% falls in Risk 1. | Signals pushing risk up: recent password/credential change. | Signals building trust (lowering risk): device / network familiarity, network / IP address, device and operating system."
   },
   {
    "id": "G01",

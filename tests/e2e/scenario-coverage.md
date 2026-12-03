@@ -12,7 +12,7 @@ directly.
 | --- | :---: | :---: | --- |
 | Engine auth enforced (no / bad token) | — | ✅ | `sc_engine_rejects_no_token` (401) |
 | `/auth_context` + `/decision` happy path | ✅ `tests/unit/api` | ✅ | `sc_engine_decision_new_user` returns riskLevel 1..4 |
-| Full browser-flow login chain (SPI → engine → webhook → `auth_event`) | — | ✅ | `sc_login_stepup_and_complete`; asserts step-up, completion, webhook 200, event recorded |
+| Full browser-flow login chain (SPI → engine → webhook → `auth_event`) | — | ✅ | `sc_login_stepup_and_complete`: a new user past the history gate, identity signals enabled for one login from another device; asserts step-up, completion, webhook 200, event recorded |
 | Risk-tiered MFA routing (2 → TOTP, 3+ → Email) | — | ✅ | step-up factor asserted; email completed via Mailpit, TOTP with `E2E_TOTP_SECRET` |
 | Wrong password rejected / failure path | ✅ `test_login_failure` | ✅ | `sc_login_wrong_password` |
 | Blacklist override forces elevated risk | ✅ (params) | ✅ | `sc_blacklist_override`: a blacklisted IP scores >= clean IP and >= 3. The override actually forces Risk 4 as a hard block, so the assertion is looser than the behaviour |

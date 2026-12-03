@@ -37,6 +37,12 @@ services:
   # ── PostgreSQL ────────────────────────────────────────────────────────────────
   postgres:
     image: postgres:15-alpine
+    # Keycloak and the engine share this server. The engine can hold
+    # WORKERS x (POSTGRES_POOL_SIZE + POSTGRES_MAX_OVERFLOW) = 4 x 15 = 60
+    # connections and Keycloak's pool up to 100, more than Postgres's default
+    # limit of 100: under load the engine was refused connections and answered
+    # 500. 200 leaves room for both and for admin sessions.
+    command: ["postgres", "-c", "max_connections=200"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
       # Creates the adaptive_mfa database on first start
@@ -110,6 +116,10 @@ services:
   # produces different bytes.
   providers:
     image: curlimages/curl:8.11.1
+    # As root: the image's own user cannot write to a checkout owned by another
+    # user, as on a Linux host or a CI runner (curl exits 23). The JARs are then
+    # handed to the directory's owner, so they are not left owned by root.
+    user: "0:0"
     working_dir: /work
     # Point these at an internal artifact store for a mirrored or air-gapped stack.
     environment:
@@ -153,6 +163,7 @@ services:
         fetch vavr-1.0.1.jar \
           f9ea1043ad66dbd8e0c4dd7b7a9cdce5bf2d86fab1ce33aace1ad4d56bd1270b \
           "$$MAVEN_BASE_URL/io/vavr/vavr/1.0.1/vavr-1.0.1.jar"
+        chown "$$(stat -c %u:%g .)" keycloak-adaptive-mfa.jar keycloak-admin-ui-amfa.jar vavr-1.0.1.jar
     networks:
       - amfa_net
 
@@ -178,9 +189,9 @@ services:
       #
       # Deploying behind a reverse proxy, load balancer or ingress? You MUST set
       #     KC_PROXY_HEADERS: xforwarded      # or `forwarded` for RFC 7239
-      # or AMFA receives the proxy's address as every user's IP. Six of the
-      # nineteen risk signals then silently stop working, because every user looks
-      # like the same client: geo_loc, country_name, impossible_travel,
+      # or AMFA receives the proxy's address as every user's IP. Five of the
+      # eighteen risk signals then silently stop working, because every user looks
+      # like the same client: country_name, impossible_travel,
       # geolocation_cluster_label, anonymous_detection, and the distributed-source
       # half of login_failure.
       #

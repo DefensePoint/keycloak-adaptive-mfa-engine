@@ -32,10 +32,31 @@ def _env_flag(key: str, default: bool) -> bool:
     return str(raw).strip().lower() in ("1", "true", "yes", "on")
 
 
+def _strict_env_bool(key: str, default: bool) -> bool:
+    """Like _env_bool, but an unrecognised value raises instead of reading as False.
+
+    For switches where a typo must not quietly turn a protection off.
+    """
+    raw = os.getenv(key)
+    if raw is None or not raw.strip():
+        return default
+    value = raw.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{key}={raw!r} is not a boolean; use true or false.")
+
+
 MSSQL_ENCRYPT = _env_flag("MSSQL_ENCRYPT", True)
 MSSQL_TRUST_SERVER_CERTIFICATE = _env_flag(
     "MSSQL_TRUST_SERVER_CERTIFICATE", False
 )
+# Each worker keeps its own pool, so the engine can hold up to
+# WORKERS x (POSTGRES_POOL_SIZE + POSTGRES_MAX_OVERFLOW) PostgreSQL connections.
+# The defaults are SQLAlchemy's own, which the engine used before these settings.
+POSTGRES_POOL_SIZE = int(os.getenv("POSTGRES_POOL_SIZE") or 5)
+POSTGRES_MAX_OVERFLOW = int(os.getenv("POSTGRES_MAX_OVERFLOW") or 10)
 MSSQL_POOL_SIZE = int(os.getenv("MSSQL_POOL_SIZE") or 2)
 MSSQL_MAX_OVERFLOW = int(os.getenv("MSSQL_MAX_OVERFLOW") or 2)
 # An ODBC `Authentication` value. Empty means SQL login with POSTGRES_USER and
@@ -267,8 +288,13 @@ N_ROWS_TO_KEEP = int(os.getenv(key="N_ROWS_TO_KEEP", default=10))
 
 AMFA_TIMEOUT = float(os.getenv(key="AMFA_TIMEOUT", default=0.8))
 
-RATE_LIMIT = bool(os.getenv(key="RATE_LIMIT", default=True))
-RATE_LIMIT_MAX_REQ = int(os.getenv(key="RATE_LIMIT_MAX_REQ", default=4))
+RATE_LIMIT = _strict_env_bool("RATE_LIMIT", True)
+# /decision requests per user and realm per RATE_LIMIT_TIME_WINDOW. A refused
+# request reaches the Keycloak plugin as an engine failure, and the login then
+# continues at the realm's fallback risk level, without a step-up when that
+# level is 1. So the limit sits well above what one person's logins need: at 4,
+# a fifth quick login was already refused.
+RATE_LIMIT_MAX_REQ = int(os.getenv(key="RATE_LIMIT_MAX_REQ", default=30))
 RATE_LIMIT_TIME_WINDOW = int(os.getenv(key="RATE_LIMIT_TIME_WINDOW", default=60))
 # Settings and scoring writes per RATE_LIMIT_TIME_WINDOW, counted per realm and
 # per calling client. Separate from RATE_LIMIT_MAX_REQ, which is a per-user
@@ -429,22 +455,6 @@ DEVICE_SIGNAL_INCLUDE_BROWSER_VERSION = _env_bool(
     "DEVICE_SIGNAL_INCLUDE_BROWSER_VERSION", False
 )
 
-def _strict_env_bool(key: str, default: bool) -> bool:
-    """Like _env_bool, but an unrecognised value raises instead of reading as False.
-
-    For switches where a typo must not quietly turn a protection off.
-    """
-    raw = os.getenv(key)
-    if raw is None or not raw.strip():
-        return default
-    value = raw.strip().lower()
-    if value in ("1", "true", "yes", "on"):
-        return True
-    if value in ("0", "false", "no", "off"):
-        return False
-    raise ValueError(f"{key}={raw!r} is not a boolean; use true or false.")
-
-
 # Redis connection. An empty value counts as unset, so REDIS_PASSWORD= in an
 # .env file means "no password", never an empty or literal "None" password.
 REDIS_HOST = os.getenv("REDIS_HOST") or "redis"
@@ -489,7 +499,7 @@ GEOIP_ASN_PATH = os.getenv("GEOIP_ASN_PATH") or os.path.join(
 #
 # It costs ~125 MB of image size for the weakest-accuracy tier of the free data,
 # but without it every address in a country resolves to the same centroid: two of
-# the nineteen signals (impossible_travel, geolocation_cluster_label) then see
+# the eighteen signals (impossible_travel, geolocation_cluster_label) then see
 # zero distance for any intra-country movement, and impossible-travel can only
 # observe cross-border hops.
 #
@@ -686,15 +696,6 @@ DEFAULT_DECISION_PARAMS = [
     {
         "group_id": "default",
         "realm_id": "default",
-        "parameter_name": "geo_loc",
-        "weight": 3,
-        "disabled": True,
-        "blacklist": None,
-        "whitelist": None,
-    },
-    {
-        "group_id": "default",
-        "realm_id": "default",
         "parameter_name": "concurrent_session",
         "weight": 3,
         "disabled": True,
@@ -720,6 +721,13 @@ DEFAULT_DECISION_PARAMS = [
         "whitelist": None,
     },
 ]
+
+# Signals that used to be shipped but are gone. Configs saved before they were
+# removed still carry their rows, so the settings save and both read paths drop
+# these names instead of storing, returning or scoring them. geo_loc could be
+# weighted but was never evaluated; location is scored by country_name,
+# geolocation_cluster_label and impossible_travel.
+RETIRED_DECISION_PARAMS = frozenset({"geo_loc"})
 
 ALLOWED_CLUSTERING_PARAMS = {
     "client",
@@ -763,6 +771,20 @@ def validate() -> None:
             "These names are POSTGRES_* for both PostgreSQL and Azure SQL (DB_TYPE=mssql). "
             "Unset values format into the connection string literally, so the failure looks "
             "like a connection error to a host named 'None'."
+        )
+    # SQLAlchemy reads a pool size of 0 and an overflow of -1 as "no limit",
+    # the opposite of what someone lowering them to save connections means.
+    if POSTGRES_POOL_SIZE < 1:
+        raise RuntimeError(
+            f"AMFA cannot start: POSTGRES_POOL_SIZE={POSTGRES_POOL_SIZE} must be at least 1. "
+            "A pool size of 0 means no limit, so each worker could open as many "
+            "PostgreSQL connections as it has requests."
+        )
+    if POSTGRES_MAX_OVERFLOW < 0:
+        raise RuntimeError(
+            f"AMFA cannot start: POSTGRES_MAX_OVERFLOW={POSTGRES_MAX_OVERFLOW} must be 0 or more. "
+            "A negative overflow means no limit, so each worker could open as many "
+            "PostgreSQL connections as it has requests."
         )
     if HEALTH_CHECK_TIMEOUT <= 0:
         raise RuntimeError(

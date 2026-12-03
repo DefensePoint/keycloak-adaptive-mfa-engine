@@ -26,13 +26,11 @@ implemented. The open ones are listed in the last section.
 
 ### Signal coverage, measured from the committed baseline
 
-17 of 19 signals fire in at least one row. The exceptions:
+17 of 18 signals fire in at least one row. The exception:
 
 | Signal | State | Why |
 | --- | --- | --- |
 | `client` | never fires | No row signs in to a second client |
-| `login_failure` | never fires | Not reachable at all, `F01` is a strict xfail |
-| `geo_loc` | disabled | Switched off in the matrix parameter set |
 
 Three more fire only as a **side effect** of another row rather than being driven
 deliberately, so nothing would notice if they silently stopped: `impossible_travel` and
@@ -94,9 +92,10 @@ should "combine with unfamiliar-device / new-network signals rather than hard-bl
 on its own", but it is worth confirming that a credential change followed immediately
 by a sign-in deserves no step-up in the default mode.
 
-**One row cannot run here.** `C01` establishes its setup by completing logins from other
-addresses. Weight mode scores those at Risk 3 and asks for an emailed code the harness
-can answer; bayesian scores them at Risk 2 and asks for TOTP, which these users have not
+**Two rows cannot run here.** `C01` establishes its setup by completing logins from
+other addresses, and `F01` by failing the step-up of logins from another address. Weight
+mode scores those at Risk 3 and asks for an emailed code the harness can answer or get
+wrong; bayesian scores them at Risk 2 and asks for TOTP, which these users have not
 enrolled. Skipped with that reason, and reachable once T02 adds TOTP enrolment.
 
 ### K — Credibility and familiarity bands
@@ -106,33 +105,54 @@ chosen side of a boundary, which is a new harness capability.
 
 | Id | Title | Proves | State |
 | --- | --- | --- | --- |
-In `test_familiarity_bands.py`. Two of the four bands turned out to be unreachable, and
-finding out why is the main result of this family.
+In `test_familiarity_bands.py`. The lowering branch was unreachable until the device
+fingerprint was fixed, and finding out why was the main result of this family.
 
 | Id | Title | Proves | State |
 | --- | --- | --- | --- |
-| K01 | An unfamiliar network raises the level | The `c < 0.3` branch, the only one doing work today | **Done** |
-| K02 | A familiar network leaves the score alone | The `0.3 <= c < 0.6` branch, and the other side of K01's boundary | **Done** |
-| K03/K04 | A familiar device can lower the level | **xfail:** neither lowering band is reachable | **Found** |
+| K01 | An unfamiliar network raises the level | The raise, on a known device: a familiar device does not vouch for a new network | **Done** |
+| K02 | A familiar network on an unused device leaves the score alone | The `0.3 <= c < 0.6` branch, and the other side of K01's boundary | **Done** |
+| K03 | A familiar login lowers a scored level | The lowering branch, reached by a time-interval change in a realm that weights it | **Done** |
+| K04 | A clean familiar login is relaxed once, not twice | Familiarity does not lower what the drop-down already relaxed | **Done** |
 | K06 | An allowlisted attribute suppresses the unfamiliar raise | The `whitelisted_vars` guard | **Done** |
-| K07 | Device credibility never leaves its prior | The measurement the xfails rest on, pinned | **Done** |
+| K07 | Device credibility counts its history | The device half agrees with the network half on the same rows | **Done** |
 
-**Device credibility never rises above its 0.2 prior.** Measured on a user whose four
-history rows carry exactly the device hash of the login being scored, the engine logs
+**Device credibility used to stay at its 0.2 prior.** Measured on a user whose four
+history rows carried the device of the login being scored, the engine logged
 `Evaluating device credibility. Number of successes 0 | failures 0 | history 0`, while
-the network half of the same login logs `successes 4 | failures 0 | history 4`. The
-cause is visible in the hashes: one login computes two different device hashes for a
-single context, stores one and looks up credibility with the other, so no history row
-ever matches. The network hash matches exactly and its credibility works.
+the network half of the same login logged `successes 4 | failures 0 | history 4`. The
+cause was the screen size in the device fingerprint: `/decision` rounded it to its
+common bucket only after the history gate, so the first logins of a user stored the
+hash of the raw size and every later login looked up the hash of the rounded one. On a
+screen that is not exactly a common size, such as this suite's 1728x1117 and most
+laptops', those rows never matched. Logins past the gate stored the rounded hash, so
+with the default gate of four logins, device familiarity first counted at a user's
+ninth login, and the four logins before it got none. These tests clone a profile of
+exactly the gate's rows, so for them it never counted.
 
-Since `c = 0.55*device + 0.45*network` and device is pinned at 0.2, the highest
-reachable value is **0.56**, below the 0.6 boundary. So the familiarity adjustment can
-only ever raise risk, never lower it, and a returning user on a known device gets no
-benefit from being recognised.
+With device credibility at 0.2, `c = 0.55*device + 0.45*network` could not pass 0.56,
+below the 0.6 boundary, so the familiarity adjustment could only raise risk. The
+rounding now happens before the gate, so every login stores and looks up the same
+device hash, and `tests/integration/test_device_familiarity.py` holds it on both
+databases. `/auth_context` and the login webhook still hash the raw size: their hashes
+only join an event to the context it was seen with, and nothing compares them with a
+decision's.
 
-That also settles K05. The hazard floor exists to stop familiarity undoing a hazard
-escalation; since familiarity cannot lower anything, the floor guards a branch no login
-reaches. Correct code, currently unreachable, and covered by unit tests only.
+Once device familiarity counted, a known device could have lowered logins it
+should not: the device half alone reaches 0.64, so a login from a new network, Tor
+included, would no longer have been raised, and credential sharing (C01) and a login
+right after a password change (E01) were each lowered a level. So familiarity now
+needs the network too: a network below 0.3 raises whatever the device, and only a
+network of 0.6 or more lets familiarity lower. It lowers by one step, never a clean
+login that the drop-down already relaxed, and never a level raised by
+`concurrent_session`, `impossible_travel` or `recent_account_change`, which say
+someone else may be using the account. Bayesian mode applies the same network rule
+to its familiarity evidence.
+
+That also reopens K05. The hazard floor exists to stop familiarity undoing a hazard
+escalation, and familiarity can lower the level again, so the branch it guards runs.
+It is still covered by unit tests only: reaching it through a login needs a hazard and
+a familiar device at once, which the matrix notes explain is hard to arrange.
 
 One detail worth knowing for anyone writing more of these: the engine only names
 familiarity in its explanation when the adjustment *moves* the level. The middle band
@@ -232,7 +252,7 @@ is deliberate rather than forgotten.
 In `test_realm_parameters.py`. `matrix_params` now takes overrides, so a test states
 only its difference from the matrix set. `disabled` adds to the default set rather than
 replacing it: the first version replaced it, and a test switching off
-`event_cluster_label` silently switched `geo_loc` back on.
+`event_cluster_label` silently switched the matrix's disabled signals back on.
 
 | Id | Title | Proves | State |
 | --- | --- | --- | --- |
@@ -268,24 +288,24 @@ covers those sums in aggregate.
 
 | Id | Title | Proves | State |
 | --- | --- | --- | --- |
-In `test_history_rules.py`, except X02 which needs a parameter change and lives in
-`test_realm_parameters.py`.
+In `test_history_rules.py`.
 
 | Id | Title | Proves | State |
 | --- | --- | --- | --- |
 | X01 | Signing in to a different client fires the `client` signal | The one signal no row touches | **Done** |
-| X02 | Enabling `geo_loc` makes a moved location contribute | **xfail:** the parameter is dead | **Found** |
+| X02 | Enabling `geo_loc` makes a moved location contribute | The parameter was dead | **Retired:** `geo_loc` was removed |
 | X03 | Impossible travel is driven deliberately | Two cities minutes apart, on purpose | **Done** |
 | X04 | An unusual gap between logins fires the time-interval signal | Needs two prior logins, measured | **Done** |
-| X05 | Failed password attempts raise the failure signal | **Blocked** on the `login_failure` wiring decision | Blocked |
+| X05 | Failed password attempts raise the failure signal | **Blocked:** the signal counts failed step-ups (`F01`), not wrong passwords | Blocked |
 | X06 | Dormancy is asserted near its threshold | 44 and 36 days against a 40-day line | **Done** |
 
-**X02 found a dead parameter.** `geo_loc` ships in `DEFAULT_DECISION_PARAMS` with weight
+**X02 found a dead parameter.** `geo_loc` shipped in `DEFAULT_DECISION_PARAMS` with weight
 3, is exposed for configuration, and is never evaluated: `eval_risk.py` computes each
 signal behind an explicit `if "<name>" in enabled_params` block and there is no such
 block for it. Grepping the engine finds the name in exactly one place, its own default
-entry. Enabling it does nothing, silently. Either implement the signal or drop the
-parameter; if it is dropped, delete the test rather than unmarking it.
+entry. Enabling it did nothing, silently. It was dropped rather than implemented, since
+`country_name`, `geolocation_cluster_label` and `impossible_travel` already score
+location, and the test was deleted with it.
 
 **X04 needed two prior logins, not one.** The check calls the most recent interval
 FORBIDDEN when it is below the *median* of all intervals, so one extra login left the
@@ -354,9 +374,6 @@ None is a test problem; each needs a decision first.
 
 | Case | Decision needed |
 | --- | --- |
-| X05 | Should `login_failure` score `auth_event` rather than `auth_process`, or should a failed step-up emit an event? |
-| K05 | Follows from K03: the hazard floor guards the lowering branch, so it becomes reachable if K03 is fixed |
+| X05 | Should `login_failure` also count wrong passwords, the LOGIN_ERROR events stored without an auth process? A failed step-up already counts from plugin 1.1.0 |
 | Q03 | Why does the gate return Risk 3 when `DEFAULT_RISK_LEVEL` is 2? |
 | Y-E01 | Should a login immediately after a credential change be challenged in bayesian mode? It is Risk 1 today, and Risk 2 under weight scoring |
-| X02 | Implement `geo_loc` or remove it? It is configurable, weighted, and never evaluated |
-| K03 | Where should the screen resolution be normalised? `/auth_context` hashes the raw value and `/decision` hashes the normalised one, so the two device hashes disagree for any resolution not already canonical |

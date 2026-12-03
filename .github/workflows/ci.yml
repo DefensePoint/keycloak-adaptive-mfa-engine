@@ -172,3 +172,200 @@ jobs:
         run: |
           python -m alembic upgrade head
           python -m pytest tests/integration
+
+  # The image is published for linux/arm64 as well as linux/amd64. This builds
+  # it natively on an arm64 runner and starts it against PostgreSQL and Redis,
+  # so a dependency without an arm64 build, or one that fails at runtime there,
+  # stops a pull request rather than a release.
+  image-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: amfa
+          POSTGRES_PASSWORD: amfa
+          POSTGRES_DB: amfa
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U amfa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the engine image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: amfa-engine:arm64
+          cache-from: type=gha,scope=engine-image-arm64
+          cache-to: type=gha,mode=max,scope=engine-image-arm64
+
+      # Migrations, the bundled IP data, the database and Redis drivers: /health
+      # reports each, so "ok" means the image works on arm64, not just builds.
+      - name: Start it and wait for a healthy engine
+        run: |
+          set -euo pipefail
+          docker run -d --name engine --network host \
+            -e ENGINE_PORT=8080 \
+            -e POSTGRES_HOST=localhost -e POSTGRES_PORT=5432 \
+            -e POSTGRES_USER=amfa -e POSTGRES_PASSWORD=amfa -e POSTGRES_DB=amfa \
+            -e REDIS_HOST=localhost -e REDIS_PORT=6379 \
+            -e OIDC_TRUSTED_BASE_URLS=https://keycloak.invalid \
+            amfa-engine:arm64
+          for _ in $(seq 1 60); do
+            if body=$(curl -sf http://localhost:8080/health); then
+              echo "$body"
+              grep -q '"status":"ok"' <<<"$body"
+              test "$(docker exec engine uname -m)" = aarch64
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Status}}' engine)" = exited ]; then
+              break
+            fi
+            sleep 5
+          done
+          docker logs --tail 100 engine
+          echo "::error::the arm64 image did not become healthy"
+          exit 1
+
+  # The image a release would publish, built from this commit and started in the
+  # quick start stack (Keycloak with the plugin and admin UI, Postgres, Redis,
+  # Mailpit) with the e2e overlay, then tests/e2e against it. Release runs this
+  # workflow, so a tag whose image does not start or fails the suite is not
+  # published.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the engine image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: amfa-engine:ci
+          cache-from: type=gha,scope=engine-image
+          cache-to: type=gha,mode=max,scope=engine-image
+
+      - name: Throwaway certificates and settings
+        working-directory: config/keycloak
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          mkdir -p certs && cd certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=amfa ci CA" \
+            -keyout rootCA-key.pem -out rootCA.pem
+          openssl req -newkey rsa:2048 -nodes -subj "/CN=keycloak" \
+            -keyout keycloak-key.pem -out keycloak.csr
+          printf 'subjectAltName=DNS:keycloak,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > san.cnf
+          openssl x509 -req -in keycloak.csr -CA rootCA.pem -CAkey rootCA-key.pem -CAcreateserial \
+            -days 2 -extfile san.cnf -out keycloak.pem
+          chmod 644 ./*.pem
+
+      - name: Start the stack
+        working-directory: config/keycloak
+        run: |
+          set -euo pipefail
+          image="$RUNNER_TEMP/docker-compose.ci-image.yml"
+          printf 'services:\n  adaptive_auth:\n    image: amfa-engine:ci\n    pull_policy: never\n' > "$image"
+          docker compose -p amfa -f docker-compose.yml -f docker-compose.e2e.yml -f "$image" up -d --no-build
+          for _ in $(seq 1 90); do
+            if curl -sf --cacert certs/rootCA.pem --resolve keycloak:8443:127.0.0.1 \
+                 https://keycloak:8443/realms/test-amfa >/dev/null \
+               && curl -sf http://localhost:8095/health >/dev/null; then
+              exit 0
+            fi
+            # No service restarts, so a crash leaves it exited: stop waiting. The
+            # providers container exits by design once the JARs are in place.
+            for service in providers keycloak adaptive_auth; do
+              read -r state code < <(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "amfa-$service-1")
+              if [ "$state" = exited ] && { [ "$service" != providers ] || [ "$code" != 0 ]; }; then
+                docker logs --tail 60 "amfa-$service-1"
+                echo "::error::$service exited with code $code before the stack was ready"
+                exit 1
+              fi
+            done
+            sleep 5
+          done
+          echo "::error::Keycloak or the engine was not ready after 7.5 minutes"
+          exit 1
+
+      # The engine image plus the docker CLI. See scripts/ci/e2e-run.sh for why.
+      - name: Test runner image
+        run: |
+          docker build -t amfa-e2e-runner - <<'EOF'
+          FROM amfa-engine:ci
+          USER root
+          COPY --from=docker:27.3.1-cli /usr/local/bin/docker /usr/local/bin/docker
+          ENTRYPOINT []
+          EOF
+
+      # The realm import does not create users; the suite logs in as alice.
+      - name: Test user
+        run: |
+          scripts/ci/e2e-run.sh python - <<'PY'
+          import requests
+
+          kc = "https://keycloak:8443"
+          token = requests.post(
+              f"{kc}/realms/master/protocol/openid-connect/token",
+              data={"grant_type": "password", "client_id": "admin-cli",
+                    "username": "admin", "password": "admin"},
+              timeout=30,
+          ).json()["access_token"]
+          response = requests.post(
+              f"{kc}/admin/realms/test-amfa/users",
+              headers={"Authorization": f"Bearer {token}"},
+              json={"username": "alice", "email": "alice@test.local", "firstName": "Alice",
+                    "lastName": "Test", "emailVerified": True, "enabled": True,
+                    "credentials": [{"type": "password", "value": "Passw0rd!", "temporary": False}]},
+              timeout=30,
+          )
+          response.raise_for_status()
+          PY
+
+      - name: Smoke checks
+        run: scripts/ci/e2e-run.sh python tests/e2e/run_e2e.py
+
+      # The SSO suite needs a second Keycloak (tests/e2e/sso/docker-compose.sso.yml)
+      # and the browser journeys need Playwright; neither runs here.
+      - name: E2E suite
+        run: |
+          scripts/ci/e2e-run.sh python -m pytest tests/e2e -p no:cacheprovider -rfE \
+            --ignore=tests/e2e/sso --ignore=tests/e2e/test_browser_journeys.py
+
+      - name: Stack logs
+        if: always()
+        working-directory: config/keycloak
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-logs"
+          for service in $(docker compose -p amfa ps -a --services); do
+            docker compose -p amfa logs --no-color "$service" > "$RUNNER_TEMP/e2e-logs/$service.log" 2>&1 || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: |
+            ${{ runner.temp }}/e2e-logs/
+            tests/e2e/artifacts/
+          if-no-files-found: ignore

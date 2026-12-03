@@ -135,7 +135,7 @@ def signals_from_why(why: str) -> list[str]:
 # --- the rows --------------------------------------------------------------
 #
 # delta           overrides on BASELINE_CONTEXT
-# seed            keyword arguments to the profile clone (hour_shift, days_ago_of_oldest)
+# seed            keyword arguments to the profile clone (unusual_hour, days_ago_of_oldest)
 # expect          a level, only where a documented rule fixes it regardless of score
 # expect_signals  signals that must appear in what the engine reports as changed
 # gate            True to skip cloning, leaving the user untrained
@@ -186,9 +186,11 @@ ROWS = [
         "note": "hosting address: datacenter label, is_vpn stays false by default",
     },
     {
-        "id": "S09", "delta": {}, "seed": {"hour_shift": 7},
-        "note": "time of day, weight 3. The only clean single-signal row: shifting "
-                "history changes no context field, so the cluster does not move",
+        "id": "S09", "delta": {}, "seed": {"unusual_hour": True},
+        "expect_signals": ["date_time"],
+        "note": "time of day, weight 3. The only clean single-signal row: moving "
+                "history to another hour changes no context field, so the cluster "
+                "does not move",
     },
     {
         "id": "S10", "delta": {}, "seed": {"days_ago_of_oldest": 70},
@@ -202,8 +204,8 @@ ROWS = [
                 "of 6, so this reaches Risk 3 by weight rather than by escalation",
     },
     {
-        "id": "A02", "delta": {"xff": "171.25.193.25"}, "seed": {"hour_shift": 7},
-        "expect": 3,
+        "id": "A02", "delta": {"xff": "171.25.193.25"}, "seed": {"unusual_hour": True},
+        "expect": 3, "expect_signals": ["date_time"],
         "note": "the takeover shape: Tor plus an unusual hour is 6 signals, which "
                 "trips hazard, with every device field left identical. Measured, no "
                 "familiarity adjustment follows, so the hazard floor is not exercised "
@@ -231,7 +233,7 @@ ROWS = [
         "id": "H01",
         "delta": {"user_agent": UA_WIN_CHROME, "screen_res": "800x600",
                   "accept_language": "ja-JP,ja;q=0.9", "xff": "193.99.144.80"},
-        "seed": {"hour_shift": 7}, "expect": 3,
+        "seed": {"unusual_hour": True}, "expect": 3, "expect_signals": ["date_time"],
         "note": "many signals at once. Hazard forces Risk 3 and holds it against a "
                 "familiar device",
     },
@@ -245,22 +247,8 @@ ROWS = [
         "id": "F01", "delta": {}, "choreograph": ("login_failure", ()),
         "expect_signals": ["login_failure"],
         "note": "failed step-ups, enough to trip the failure-rate pattern",
-        # Kept as an executable record of a gap rather than deleted, and strict, so
-        # that whoever fixes the wiring is told to remove this mark instead of
-        # discovering the row had been quietly skipped for months.
-        "unreachable":
-            "login_failure reads auth_process rows with final_status=LOGIN_ERROR, and "
-            "neither failure a user can produce creates one. A wrong password does "
-            "emit Keycloak's LOGIN_ERROR event, but the adaptive authenticator runs "
-            "after the password form, so no auth process is open and "
-            "AuthEventService.__finalize_process discards it: measured, 45 such events "
-            "all with a null auth_process, and zero auth_process rows. A wrong emailed "
-            "code happens inside an open process, but Keycloak emits no event for it "
-            "at all: measured, zero auth_event rows for a user who failed five. So the "
-            "signal cannot fire from real behaviour, and the four patterns it "
-            "implements (failure rate, distributed brute force, burst, bot regularity) "
-            "cannot see password guessing, which is what they describe. See the known "
-            "limits in signal-matrix-plan.md.",
+        # Wrong emailed codes, which the plugin reports from 1.1.0. Wrong passwords
+        # still do not count: see the known limits in signal-matrix-plan.md.
     },
     {
         "id": "C01", "delta": {},
