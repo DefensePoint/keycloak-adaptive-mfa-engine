@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import re
 
+from tests.e2e.e2e_common import SCREEN_RES_FORM_IDS
 from tests.e2e.matrix_lib import (
     KC_BASE,
     PASSWORD,
@@ -50,8 +51,10 @@ STEP_TIMEOUT_MS = 15_000
 # submits itself from JavaScript, so a navigation is in flight at a moment no explicit
 # wait covers. Chromium happened to win that race and Firefox did not, which surfaced
 # as "no actionable form" on a page that was plainly the login form.
+# Either screen-size form id: see SCREEN_RES_FORM_IDS.
+SCREEN_RES_FORMS = ", ".join(f"#{form_id}" for form_id in SCREEN_RES_FORM_IDS)
 KNOWN_FORMS = ", ".join((
-    "#screenResForm",
+    SCREEN_RES_FORMS,
     "#kc-form-login",
     "#kc-email-code-login-form",
     "#kc-totp-settings-form",
@@ -242,9 +245,9 @@ def login(browser, context: dict, username: str, password: str = PASSWORD,
             # still there after the timeout the JavaScript did not run, which is a real
             # failure worth naming rather than looping on: a user with JS disabled, or a
             # broken asset, would be stuck on exactly this page.
-            if page.locator("#screenResForm").count():
+            if page.locator(SCREEN_RES_FORMS).count():
                 try:
-                    page.wait_for_selector("#screenResForm", state="detached")
+                    page.wait_for_selector(SCREEN_RES_FORMS, state="detached")
                 except Exception:
                     result.steps.append("screenRes-not-submitted")
                     result.detail = (
