@@ -36,6 +36,7 @@ from tests.e2e.e2e_common import (
     IS_MSSQL,
     PG_DB,
     PG_USER,
+    SCREEN_RES_FORM_IDS,
     mssql_query,
 )
 
@@ -339,10 +340,11 @@ def login(context: dict, username: str, password: str = PASSWORD,
 
         forms = _forms(response.text)
 
-        if "screenResForm" in forms:
+        screen_form = next((f for f in SCREEN_RES_FORM_IDS if f in forms), None)
+        if screen_form:
             result.steps.append("screenRes")
             response = session.post(
-                forms["screenResForm"],
+                forms[screen_form],
                 data={"screenRes": context["screen_res"]},
                 timeout=timeout,
             )
@@ -849,9 +851,10 @@ def login_with_fixed_code(context: dict, username: str, code: str) -> LoginResul
             result.detail = "authorization code issued"
             return result
         forms = _forms(response.text)
-        if "screenResForm" in forms:
+        screen_form = next((f for f in SCREEN_RES_FORM_IDS if f in forms), None)
+        if screen_form:
             result.steps.append("screenRes")
-            response = session.post(forms["screenResForm"],
+            response = session.post(forms[screen_form],
                                     data={"screenRes": context["screen_res"]}, timeout=20)
             continue
         if "kc-form-login" in forms:
