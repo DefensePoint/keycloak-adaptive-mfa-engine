@@ -148,8 +148,8 @@ included, and a realm left in `mandatory` mode without an endpoint denies every
 login.
 
 A 429 answer is not a failure: the engine is up and has refused the request
-because the user went over its `/decision` rate limit. From the plugin release
-after 1.1.0, such a login steps up at the higher of `3` and `fallbackRisk`, in
+because the user went over its `/decision` rate limit. From plugin 1.1.1,
+such a login steps up at the higher of `3` and `fallbackRisk`, in
 both modes. It does not take the fallback level, which at `1` would let anyone
 with the user's password pass MFA by logging in until the engine rate-limits
 that user, and it is not denied, which would let anyone who can spend a user's
@@ -170,7 +170,7 @@ visible in the event log rather than indistinguishable from normal operation:
   user id and with the error `invalid_user_credentials`, so search for it by
   the `username` detail rather than by user.
 - `rate_limited`: the engine answered 429, and the login stepped up as above.
-  From the plugin release after 1.1.0.
+  From plugin 1.1.1.
 - `amfa_off`: AMFA is switched off for the realm, so the engine was not asked
   and the login continued at level `1`. From plugin 1.1.0.
 
