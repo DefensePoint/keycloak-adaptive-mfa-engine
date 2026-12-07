@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-07
+
 ### Added
 
 - The engine stores why each login got its risk level, and the monitoring events endpoint returns it. Until now the reasons were only written to the `[RISK WHY]` debug log, so a monitoring platform could show a login's level but not what produced it. Each scored login now keeps its scoring mode (`weight`, `bayesian` or `history-gate`) and the same ordered, plain-English steps in a new nullable `auth_process.risk_explanation` column, and `GET /{realm_id}/monitoring/events` returns them as `risk_explanation` (`mode` and `reasons`) on each event. The steps name the signals, counts and levels involved, not the values compared, so no address or identifier is added to the response. Logins scored before the upgrade have `risk_explanation` null, as does an event with no risk decision. The upgrade adds the column with a migration and does not rewrite existing rows. No login's risk level changes.
@@ -125,6 +127,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local dev credentials warning in README
 - SECURITY.md, CODE_OF_CONDUCT.md, and CONTRIBUTING.md
 
+[1.4.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.4.0
 [1.3.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.3.0
 [1.2.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.2.0
 [1.1.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.1.0
