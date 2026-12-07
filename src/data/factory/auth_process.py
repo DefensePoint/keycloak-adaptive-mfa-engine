@@ -29,6 +29,7 @@ class AuthProcessFactory:
         risk_decision,
         device_credibility,
         net_loc_credibility,
+        risk_explanation=None,
     ) -> AuthProcess:
         _obj = AuthProcess()
 
@@ -58,6 +59,7 @@ class AuthProcessFactory:
 
         _obj.risk_eval_vars = risk_eval_vars
         _obj.pre_auth_risk_decision = risk_decision
+        _obj.risk_explanation = risk_explanation
 
         return _obj
 

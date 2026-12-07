@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The engine stores why each login got its risk level, and the monitoring events endpoint returns it. Until now the reasons were only written to the `[RISK WHY]` debug log, so a monitoring platform could show a login's level but not what produced it. Each scored login now keeps its scoring mode (`weight`, `bayesian` or `history-gate`) and the same ordered, plain-English steps in a new nullable `auth_process.risk_explanation` column, and `GET /{realm_id}/monitoring/events` returns them as `risk_explanation` (`mode` and `reasons`) on each event. The steps name the signals, counts and levels involved, not the values compared, so no address or identifier is added to the response. Logins scored before the upgrade have `risk_explanation` null, as does an event with no risk decision. The upgrade adds the column with a migration and does not rewrite existing rows. No login's risk level changes.
+
 ## [1.3.0] - 2026-12-03
 
 ### Changed
