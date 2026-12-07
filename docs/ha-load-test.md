@@ -36,10 +36,11 @@ python3 scripts/stress_test.py --mode decision --users 2000 --duration 60 \
 
 For the HA stack, add
 `--engine-container amfa-ha-adaptive_auth_1-1 --db-container amfa-ha-postgres-1`.
-The script samples one engine container only, so the second replica, the
-Keycloak nodes and nginx were sampled separately with `docker stats`, and the
-requests per replica were counted from the `upstream=` field of the nginx access
-log.
+The script samples the CPU and memory of one engine container only, so for HA
+the engine CPU below is that of `adaptive_auth_1`; the requests per replica,
+counted from the `upstream=` field of the nginx access log, show that
+`adaptive_auth_2` carried the same load. nginx was sampled separately with
+`docker stats`.
 
 `--kc-url https://keycloak:8443` is needed because the certificate is issued for
 `keycloak`, not `localhost`.
@@ -58,7 +59,7 @@ correctness and latency at that rate, not the maximum throughput.
 | Latency p50 / p95 / p99 | 240 / 312 / 354 ms | 147 / 351 / 431 ms |
 | Unexpected responses | 0 | 0 |
 | Engine storage check | all match | all match |
-| Engine CPU avg | 51% (1 engine) | 27% + 26% (2 replicas) |
+| Engine CPU avg | 51% (the only engine) | 39% (`adaptive_auth_1`) |
 | Engine requests per replica | n/a | 1,259 / 1,259 |
 | Keycloak requests per node | n/a | 1,262 / 1,280 |
 
@@ -70,11 +71,13 @@ correctness and latency at that rate, not the maximum throughput.
 | `/auth_context` p50 / p95 / p99 | 48 / 65 / 82 ms | 9 / 15 / 24 ms |
 | `/decision` p50 / p95 / p99 | 68 / 96 / 115 ms | 32 / 56 / 74 ms |
 | Unexpected responses | 0 | 0 |
-| Engine CPU avg | 163% (1 engine) | 62% + 61% (2 replicas) |
+| Engine CPU avg | 163% (the only engine) | 125% (`adaptive_auth_1`) |
 | Engine requests per replica | n/a | 6,000 / 6,001 |
 
-At the same rate, the HA engine latency is lower because each replica carries
-half the load. nginx used about 2% CPU and 20 MiB of memory.
+In decision mode the engine latency is lower on HA, most likely because each
+replica carries half the load. In login mode the median is lower on HA but
+p95 and p99 are somewhat higher; this was not investigated further. nginx used
+about 2% CPU and 20 MiB of memory.
 
 The client IP passes through nginx correctly: both engine replicas logged the
 varied public addresses that the script sends in `X-Forwarded-For`, so the
