@@ -29,6 +29,7 @@ async def test_build_preauth_obj(mocker):
     auth_context = {"key": "value"}
     risk_eval_vars = {"risk": "high"}
     risk_decision = "deny"
+    risk_explanation = {"mode": "weight", "reasons": ["a reason"]}
     device_credibility = 0.4
     net_loc_credibility = 0.2
 
@@ -56,6 +57,7 @@ async def test_build_preauth_obj(mocker):
         risk_decision,
         device_credibility,
         net_loc_credibility,
+        risk_explanation=risk_explanation,
     )
 
     assert auth_process.parameters_config_id == params_id
@@ -69,6 +71,7 @@ async def test_build_preauth_obj(mocker):
     assert auth_process.auth_context_json == auth_context
     assert auth_process.risk_eval_vars == risk_eval_vars
     assert auth_process.pre_auth_risk_decision == risk_decision
+    assert auth_process.risk_explanation == risk_explanation
 
 
 @pytest.mark.asyncio

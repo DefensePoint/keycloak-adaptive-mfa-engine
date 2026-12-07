@@ -59,6 +59,9 @@ class AuthProcess(Base):
       All JSON data with the authentication context.
     - **pre_auth_risk_decision (Integer)**:
       Integer representing a pre-authentication risk evaluation.
+    - **risk_explanation (JSON)**:
+      The scoring mode and the ordered plain-English reasons behind
+      `pre_auth_risk_decision`.
     - **parameters_config_id (UUID)**:
       Foreign key reference to the `decision_params_config` table,
       indicating the parameters config used for the risk evaluation.
@@ -131,6 +134,16 @@ class AuthProcess(Base):
     risk_eval_vars = Column(
         JSON,
         nullable=True,
+    )
+    risk_explanation = Column(
+        JSON,
+        nullable=True,
+        doc=(
+            "Why pre_auth_risk_decision came out as it did: "
+            '{"mode": <scoring mode>, "reasons": [<plain-English step>, ...]}, '
+            "the same steps the [RISK WHY] debug log prints. Null on a process "
+            "scored before the column existed."
+        ),
     )
     pre_auth_risk_decision = Column(
         Integer, nullable=False, doc="Numerical indicator for pre-auth risk analysis."
