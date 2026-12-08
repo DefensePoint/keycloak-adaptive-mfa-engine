@@ -128,6 +128,9 @@ normal login flows — the token issuer would be `http://localhost:1808X` instea
 
 ## Testing failover
 
+For load test and failover-under-load results, compared with the single-node
+stack, see [HA load test results](ha-load-test.md).
+
 ### Engine replica failover
 
 ```bash
