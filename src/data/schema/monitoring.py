@@ -19,10 +19,9 @@ def _uuid_to_str(value):
     return str(value) if isinstance(value, UUID) else value
 
 
-# Shared coercion for every UUID-backed field below, so the two response
-# models that carry one don't each redefine the same validator.
+# Coercion for the UUID-backed event id. A user id is not one of these: it
+# is stored as the string Keycloak sent, which is not always a UUID.
 UUIDStr = Annotated[str, BeforeValidator(_uuid_to_str)]
-OptionalUUIDStr = Annotated[Optional[str], BeforeValidator(_uuid_to_str)]
 
 
 class MonitoringRiskExplanation(BaseModel):
@@ -43,7 +42,7 @@ class MonitoringEventRow(BaseModel):
     event_id: UUIDStr
     event_time: datetime
     event_type: str
-    user_id: OptionalUUIDStr = None
+    user_id: Optional[str] = None
     client: str = ""
     ip_address: str = ""
     country: Optional[str] = None
@@ -100,7 +99,7 @@ class MonitoringGeoBucket(BaseModel):
 class MonitoringRiskyUser(BaseModel):
     """A user whose risky-event count reached the requested threshold."""
 
-    user_id: UUIDStr
+    user_id: str
     count: int
 
 

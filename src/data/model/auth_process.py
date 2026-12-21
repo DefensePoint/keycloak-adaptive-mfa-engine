@@ -37,6 +37,7 @@ from sqlalchemy.sql import func
 from sqlalchemy.orm import validates
 
 from src.core.sql_dialect import hashed_str, ident_str, uuid_server_default
+from src.utils.validation.user_id import USER_ID_MAX_LENGTH
 
 from .base import Base
 
@@ -47,8 +48,10 @@ class AuthProcess(Base):
 
     - **id (UUID)**:
       Primary key for the AuthProcess; defaults to a generated UUID (v4).
-    - **user_id (UUID)**:
-      The user initiating this authentication process.
+    - **user_id (String)**:
+      The Keycloak id of the user initiating this authentication process. A
+      UUID for users created in Keycloak; an opaque string such as
+      `f:<component-id>:<username>` for users from a federation provider.
     - **auth_context_hash (String)**:
       Reference to the associated `auth_context` table using its `hash`.
     - **device_info_hash (String)**:
@@ -92,9 +95,9 @@ class AuthProcess(Base):
         doc="Primary key: auto-generated UUID (v4).",
     )
     user_id = Column(
-        Uuid(as_uuid=True),
+        ident_str(USER_ID_MAX_LENGTH),
         nullable=False,
-        doc="References the user initiating this auth process.",
+        doc="Keycloak id of the user initiating this auth process.",
     )
     realm_id = Column(
         ident_str(255),
@@ -173,7 +176,11 @@ class AuthProcess(Base):
         doc="Auto Timestamp noting when the process concluded.",
     )
 
-    @validates("id", "user_id")
+    @validates("user_id")
+    def validate_user_id(self, key, value):
+        return None if value is None else str(value)
+
+    @validates("id")
     def validate_uuid(self, key, value):
         if isinstance(value, uuid.UUID):
             return value

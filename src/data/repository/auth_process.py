@@ -7,7 +7,6 @@ from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
-import uuid
 
 from src.core.database import DB
 from src.data.model import AuthProcess
@@ -157,7 +156,7 @@ class AuthProcessRepository:
 
     @staticmethod
     async def get_auth_context_json_for_user(
-        user_id: uuid.UUID,
+        user_id: str,
         final_status: str,
         limit: int | None = None,
         date_limit: datetime | None = None,
@@ -169,7 +168,7 @@ class AuthProcessRepository:
         - `date_limit` (earliest creation date).
 
         **Parameters**
-        - `user_id`: The UUID identifying the user.
+        - `user_id`: The Keycloak id of the user (a UUID or another opaque string).
         - `final_status`: A string used to filter records by final status (exact match).
         - `limit`: Optional integer to limit the number of records returned.
         - `date_limit`: If provided, only records created on or after this date are retrieved.
@@ -183,7 +182,7 @@ class AuthProcessRepository:
 
         async with async_session() as session:
             stmt = select(AuthProcess.auth_context_json).where(
-                AuthProcess.user_id == user_id,
+                AuthProcess.user_id == str(user_id),
             )
             if final_status:
                 stmt = stmt.where(AuthProcess.final_status == final_status)
@@ -197,7 +196,7 @@ class AuthProcessRepository:
 
     @staticmethod
     async def get_complete_records_for_user(
-        user_id: uuid.UUID,
+        user_id: str,
         realm_id: str,
         final_status: str | None = None,
         limit: int | None = None,
@@ -211,7 +210,7 @@ class AuthProcessRepository:
         - `date_limit` (earliest creation date).
 
         **Parameters**
-        - `user_id`: The UUID identifying the user.
+        - `user_id`: The Keycloak id of the user (a UUID or another opaque string).
         - `realm_id`: The realm/tenant the caller was authenticated against. Required
           so one tenant's token can never read another tenant's history for a
           guessed or coincidental `user_id`.
@@ -228,7 +227,7 @@ class AuthProcessRepository:
 
         async with async_session() as session:
             stmt = select(AuthProcess).where(
-                AuthProcess.user_id == user_id,
+                AuthProcess.user_id == str(user_id),
                 AuthProcess.realm_id == realm_id,
             )
             if final_status:

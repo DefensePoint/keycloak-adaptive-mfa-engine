@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Database migration `e4b7a2c9d0f1` converts the `user_id` columns of `auth_process` and `auth_event` from UUID to a string of up to 255 characters, keeping existing ids and indexes. It rewrites both tables under an exclusive lock, so run it in a maintenance window on a large database. Upgrade every engine instance together with the schema: an older instance cannot read or write the converted columns. A downgrade fails, changing nothing, once a non-UUID id is stored.
+- `/decision` and the login event webhook refuse a `user_id` longer than 255 characters, and `/decision` refuses an empty one.
+
+### Fixed
+
+- Logins of users whose Keycloak id is not a UUID are scored and recorded. Users from a user storage federation provider have ids of the form `f:<component-id>:<username>`. `/decision` failed for them, so Keycloak applied the realm's fallback risk level, and their login events were not stored. Every id is stored and matched exactly as Keycloak sends it.
+- Failed-login and account-change counts read only the keys of the user being scored. A user id containing `:` or a pattern character (`*`, `?`, `[`) could otherwise count another user's events.
+
 ## [1.4.0] - 2026-12-07
 
 ### Added

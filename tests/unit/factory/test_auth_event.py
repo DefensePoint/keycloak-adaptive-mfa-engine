@@ -108,7 +108,7 @@ def test_deserialize():
 
     assert auth_event.id == event_id
     assert auth_event.auth_process == auth_process_id
-    assert auth_event.user_id == user_id
+    assert auth_event.user_id == str(user_id)
     assert auth_event.event_type == "LOGIN"
     assert auth_event.details == '{"some":"detail"}'
     assert auth_event.event_time == event_time

@@ -169,7 +169,7 @@ class AuthEventRepository:
         filtering by a cutoff date.
 
         **Parameters**
-        - `user_id`: The UUID identifying the user.
+        - `user_id`: The Keycloak id of the user (a UUID or another opaque string).
         - `realm_id`: The realm/tenant the caller was authenticated against. Required
           so one tenant's token can never read another tenant's audit events for a
           guessed or coincidental `user_id` — currently unused (no call sites), kept
@@ -186,7 +186,7 @@ class AuthEventRepository:
 
         async with async_session() as session:
             stmt = select(AuthEvent).where(
-                AuthEvent.user_id == user_id,
+                AuthEvent.user_id == str(user_id),
                 AuthEvent.realm_id == realm_id,
             )
 
