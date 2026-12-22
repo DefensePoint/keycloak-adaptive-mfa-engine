@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import time
 import pandas as pd
 import numpy as np
@@ -1144,20 +1145,36 @@ class DecisionService:
         # failures within the last 24h. Scanning d:LOGIN:* here would count
         # successes instead, making the hazard-escalation gate fire on login
         # volume rather than on repeated failures.
-        _p = (
+        _prefix = (
             f"d:LOGIN_ERROR:"
-            f"{tenant_scoped_id(self.request_payload.realm_id, self.request_payload.user_id)}:*"
+            f"{tenant_scoped_id(self.request_payload.realm_id, self.request_payload.user_id)}:"
         )
-        _count = 0
-        _cursor = 0
+        return len(await self.__event_keys(_prefix))
 
+    async def __event_keys(self, prefix: str) -> List[str]:
+        """The cached event keys ``<prefix><epoch>`` of exactly one user.
+
+        A user id is an opaque string: it can contain ``:`` and the characters
+        a Redis pattern treats as wildcards. So the prefix is matched
+        literally, and a key is kept only when nothing but the timestamp
+        follows it. Otherwise the events of ``alice:2`` would count for
+        ``alice``, and those of every user for ``*``.
+        """
+        pattern = re.sub(r"([\\*?\[\]])", r"\\\1", prefix) + "*"
+        found = []
+        cursor = 0
         while True:
-            _cursor, _keys = await self.redis.scan(cursor=_cursor, match=_p, count=1000)
-            _count += len(_keys)
-            if _cursor == 0:
+            cursor, keys = await self.redis.scan(
+                cursor=cursor, match=pattern, count=1000
+            )
+            for key in keys:
+                if isinstance(key, bytes):
+                    key = key.decode("utf-8", "ignore")
+                if key.startswith(prefix) and ":" not in key[len(prefix):]:
+                    found.append(key)
+            if cursor == 0:
                 break
-
-        return _count
+        return found
 
     async def __count_recent_account_actions(self) -> int:
         """Count the user's sensitive account-change events within the window.
@@ -1182,25 +1199,16 @@ class DecisionService:
 
         count = 0
         for event_type in ACCOUNT_ACTION_EVENT_TYPES:
-            pattern = f"{bucket}:{event_type}:{scoped_user}:*"
-            cursor = 0
-            while True:
-                cursor, keys = await self.redis.scan(
-                    cursor=cursor, match=pattern, count=1000
-                )
-                for key in keys:
-                    if isinstance(key, bytes):
-                        key = key.decode("utf-8", "ignore")
-                    try:
-                        event_ts = float(key.rsplit(":", 1)[-1])
-                    except (ValueError, IndexError):
-                        # Malformed key: count conservatively as in-window.
-                        count += 1
-                        continue
-                    if event_ts >= cutoff:
-                        count += 1
-                if cursor == 0:
-                    break
+            prefix = f"{bucket}:{event_type}:{scoped_user}:"
+            for key in await self.__event_keys(prefix):
+                try:
+                    event_ts = float(key[len(prefix):])
+                except ValueError:
+                    # Malformed key: count conservatively as in-window.
+                    count += 1
+                    continue
+                if event_ts >= cutoff:
+                    count += 1
         return count
 
     def __partial_decisions(

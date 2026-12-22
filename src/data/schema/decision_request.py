@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.utils.validation.ip_address_type import validate_ip_input
 from src.utils.validation.regex import SCREEN_RESOLUTION_REGEX
+from src.utils.validation.user_id import USER_ID_MAX_LENGTH, validate_user_id
 
 
 class DecisionRequest(BaseModel):
@@ -22,8 +23,10 @@ class DecisionRequest(BaseModel):
       Identifier for a group within a realm for parameters config.
     - **realm_id (str)**:
       Identifier for the realm in which the request is made.
-    - **user_id (UUID)**:
-      UUID formatted string identifying the user making the request.
+    - **user_id (str)**:
+      Keycloak id of the user making the request. A UUID for users created in
+      Keycloak; an opaque string such as `f:<component-id>:<username>` for
+      users from a federation provider.
     - **client (str)**:
       Name or identifier of the client application making the request.
     - **ip_address (str)**:
@@ -52,7 +55,10 @@ class DecisionRequest(BaseModel):
         ..., description="Identifier for the realm in which the request is made."
     )
     user_id: str = Field(
-        ..., description="UUID identifying the user making the request."
+        ...,
+        min_length=1,
+        max_length=USER_ID_MAX_LENGTH,
+        description="Keycloak id of the user making the request.",
     )
     client: str = Field(
         ...,
@@ -74,6 +80,14 @@ class DecisionRequest(BaseModel):
     # the network itself; a login whose /auth_context call failed has none.
     auth_context_hash: str | None = Field(None, description="Auth context hash.")
     cookie: str | None = Field(None, description="Optional cookie string.")
+
+    @field_validator("user_id")
+    def check_user_id(cls, v: str) -> str:
+        """
+        Refuse an id the stores would not match exactly as sent: one with a
+        control character, or with whitespace at either end.
+        """
+        return validate_user_id(v)
 
     @field_validator("ip_address")
     def validate_ip_address(cls, v: str) -> str:
