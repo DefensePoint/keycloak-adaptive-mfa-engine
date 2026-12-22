@@ -57,7 +57,7 @@ class AuthEventFactory:
         return AuthEvent(
             id=UUID(obj["id"]),
             auth_process=UUID(obj["auth_process"]),
-            user_id=UUID(obj["user_id"]) if obj["user_id"] else None,
+            user_id=obj["user_id"] or None,
             event_type=obj["event_type"],
             details=obj["details"],
             event_time=(

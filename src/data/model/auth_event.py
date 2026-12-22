@@ -21,9 +21,11 @@ from sqlalchemy import (
     Uuid,
     desc,
 )
+from sqlalchemy.orm import validates
 from sqlalchemy.sql import func
 
 from src.core.sql_dialect import hashed_str, ident_str, long_text, uuid_server_default
+from src.utils.validation.user_id import USER_ID_MAX_LENGTH
 
 from .base import Base
 
@@ -36,8 +38,10 @@ class AuthEvent(Base):
       Primary key for the event; auto-generated via UUID (v4).
     - **auth_process (UUID)**:
       Foreign key reference to the `auth_process` table.
-    - **user_id (UUID)**:
-      The user responsible for this authentication event.
+    - **user_id (String)**:
+      The Keycloak id of the user responsible for this authentication event.
+      A UUID for users created in Keycloak; an opaque string such as
+      `f:<component-id>:<username>` for users from a federation provider.
     - **event_type (String)**:
       Describes the type of the event (e.g., "login").
     - **details (Text)**:
@@ -69,9 +73,9 @@ class AuthEvent(Base):
         doc="References the auth_process for which this event belongs.",
     )
     user_id = Column(
-        Uuid(as_uuid=True),
+        ident_str(USER_ID_MAX_LENGTH),
         nullable=True,
-        doc="References the user initiating this auth process.",
+        doc="Keycloak id of the user this event is about.",
     )
     realm_id = Column(
         ident_str(255),
@@ -109,3 +113,7 @@ class AuthEvent(Base):
         nullable=False,
         doc="Auto Timestamp noting when the event occurred.",
     )
+
+    @validates("user_id")
+    def validate_user_id(self, key, value):
+        return None if value is None else str(value)

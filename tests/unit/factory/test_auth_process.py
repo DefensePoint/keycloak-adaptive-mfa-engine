@@ -62,7 +62,7 @@ async def test_build_preauth_obj(mocker):
 
     assert auth_process.parameters_config_id == params_id
     assert auth_process.final_status == "pre-auth"
-    assert auth_process.user_id == request.user_id
+    assert auth_process.user_id == str(request.user_id)
     assert auth_process.realm_id == request.realm_id
     assert auth_process.id == request.event_id
     assert auth_process.device_info_hash == mocked_device_hash

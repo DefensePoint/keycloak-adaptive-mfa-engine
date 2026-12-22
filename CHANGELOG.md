@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Database migration `e4b7a2c9d0f1` converts the `user_id` columns of `auth_process` and `auth_event` from UUID to a string of up to 255 characters, keeping existing ids and indexes. It rewrites both tables under an exclusive lock, and it starts by itself: the image's entrypoint runs `alembic upgrade head`, so the first container of the new version migrates as it starts. While it runs, `/decision` and the login event webhook wait, so Keycloak applies the realm's fallback risk level to logins that time out. Afterwards an instance of an older version cannot read or write the converted columns: its `/decision` calls fail, with the same fallback, and the login events sent to it are not stored. On a large database, stop every engine instance, start one of the new version and let it finish, then start the rest, instead of a rolling update. On SQL Server the migration writes every row twice in one transaction, so allow transaction log space for both tables. A downgrade fails, changing nothing, once a non-UUID id is stored.
+- `/decision` and the login event webhook refuse, with 422, a `user_id` longer than 255 UTF-16 code units (255 characters, unless it has characters outside the Basic Multilingual Plane), one that contains a control character, and one that starts or ends with whitespace. `/decision` also refuses an empty one. The databases cannot store or match such an id exactly as sent: PostgreSQL rejects a NUL, and SQL Server ignores trailing spaces when it compares.
+
+### Fixed
+
+- Logins of users whose Keycloak id is not a UUID are scored and recorded. Users from a user storage federation provider have ids of the form `f:<component-id>:<username>`. `/decision` failed for them, so Keycloak applied the realm's fallback risk level, and their login events were not stored. Every id is stored and matched exactly as Keycloak sends it.
+- Failed-login and account-change counts read only the keys of the user being scored. A user id containing `:` or a pattern character (`*`, `?`, `[`) could otherwise count another user's events.
+
 ## [1.4.0] - 2026-12-07
 
 ### Added
