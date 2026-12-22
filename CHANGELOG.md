@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+### Added
+
+- `docs/ha-load-test.md` reports load and failover-under-load results for the HA stack, compared with the single-node stack on the same machine: at 15 logins a second and 100 decisions a second both stacks answer every request and store every decision, the load splits evenly across both engine replicas and both Keycloak nodes, and stopping an engine replica or a Keycloak node mid-run costs no logins. `docs/ha-setup.md` links to it.
+
 ### Changed
 
 - Database migration `e4b7a2c9d0f1` converts the `user_id` columns of `auth_process` and `auth_event` from UUID to a string of up to 255 characters, keeping existing ids and indexes. It rewrites both tables under an exclusive lock, and it starts by itself: the image's entrypoint runs `alembic upgrade head`, so the first container of the new version migrates as it starts. While it runs, `/decision` and the login event webhook wait, so Keycloak applies the realm's fallback risk level to logins that time out. Afterwards an instance of an older version cannot read or write the converted columns: its `/decision` calls fail, with the same fallback, and the login events sent to it are not stored. On a large database, stop every engine instance, start one of the new version and let it finish, then start the rest, instead of a rolling update. On SQL Server the migration writes every row twice in one transaction, so allow transaction log space for both tables. A downgrade fails, changing nothing, once a non-UUID id is stored.
@@ -16,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Logins of users whose Keycloak id is not a UUID are scored and recorded. Users from a user storage federation provider have ids of the form `f:<component-id>:<username>`. `/decision` failed for them, so Keycloak applied the realm's fallback risk level, and their login events were not stored. Every id is stored and matched exactly as Keycloak sends it.
 - Failed-login and account-change counts read only the keys of the user being scored. A user id containing `:` or a pattern character (`*`, `?`, `[`) could otherwise count another user's events.
+- In the HA stack, a login keeps its engine decision when a Keycloak node stops. The plugin fetches its service-account token through nginx, which waited 5 seconds on a stopped node before retrying the other one, longer than the plugin waits for the token: the plugin then called the engine without a token, and the login took the realm's fallback risk level. `config/keycloak/nginx-ha.conf` now gives up on a Keycloak node after 2 seconds, as it already did for an engine replica. In a load test with one Keycloak node stopped mid-run, 2 of 1,619 logins fell back before the change and none in two runs after it.
 
 ## [1.4.0] - 2026-12-07
 
@@ -137,6 +144,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local dev credentials warning in README
 - SECURITY.md, CODE_OF_CONDUCT.md, and CONTRIBUTING.md
 
+[1.4.1]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.4.1
 [1.4.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.4.0
 [1.3.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.3.0
 [1.2.0]: https://github.com/DefensePoint/keycloak-adaptive-mfa-engine/releases/tag/v1.2.0
